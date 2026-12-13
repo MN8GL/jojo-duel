@@ -1,0 +1,19 @@
+{
+  "name": "JoJo: Bizarre Duel",
+  "short_name": "JoJo Duel",
+  "description": "2D-файтинг по JoJo's Bizarre Adventure (Джолин, Кира, Пуччи) с одиночным и онлайн режимами.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0a0614",
+  "theme_color": "#0a0614",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

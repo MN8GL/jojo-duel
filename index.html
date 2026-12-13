@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0614" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="JoJo Duel" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>JoJo: Stone & Bomb Duel</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,700;0,900;1,900&display=swap');
+
+    :root {
+      --bg-dark: #0a0614;
+      --panel-bg: rgba(16, 11, 34, 0.86);
+      --jolyne-cyan: #00f5d4;
+      --jolyne-blue: #00bbf9;
+      --kira-pink: #ff4d8d;
+      --kira-purple: #9b5de5;
+      --jojo-gold: #fee440;
+      --text-light: #f8f9fa;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
+      background: var(--bg-dark);
+      font-family: 'Montserrat', 'Segoe UI', Roboto, Arial, sans-serif;
+      color: var(--text-light);
+    }
+    .hidden { display: none !important; }
+    #game-wrap { position: relative; width: 100%; height: 100%; touch-action: none; }
+    canvas#game { display: block; width: 100%; height: 100%; touch-action: none; }
+
+    /* ================= ЭКРАН ПОВОРОТА ДЛЯ ТЕЛЕФОНА ================= */
+    #rotate-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: radial-gradient(circle at center, #1b133a 0%, #0a0614 100%);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 16px;
+    }
+    .rotate-icon {
+      font-size: 56px;
+      animation: rotatePhone 1.8s ease-in-out infinite;
+    }
+    @keyframes rotatePhone {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-90deg); }
+    }
+    @media screen and (orientation: portrait) and (pointer: coarse) {
+      #rotate-overlay { display: flex; }
+    }
+
+    /* ================= ЛОББИ И АТМОСФЕРА JOJO ================= */
+    #select-screen {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background:
+        radial-gradient(circle at 18% 50%, rgba(155, 93, 229, 0.25) 0%, transparent 45%),
+        radial-gradient(circle at 82% 50%, rgba(254, 228, 64, 0.2) 0%, transparent 45%),
+        radial-gradient(circle at center, rgba(22, 14, 48, 0.65) 0%, rgba(8, 5, 18, 0.94) 100%);
+      padding: 16px;
+      overflow-y: auto;
+      touch-action: pan-y;
+    }
+
+    #select-screen::before {
+      content: "";
+      position: absolute; inset: 0; z-index: 1; pointer-events: none;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+      background-size: 18px 18px;
+    }
+
+    #lobby-bg-canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      z-index: 0; pointer-events: none;
+    }
+
+    .menacing-bg {
+      position: absolute; z-index: 1; pointer-events: none;
+      font-weight: 900; color: rgba(155, 93, 229, 0.28);
+      text-shadow: 0 0 14px rgba(155, 93, 229, 0.55);
+      animation: floatMenacing 4s ease-in-out infinite alternate;
+    }
+    .m-1 { top: 12%; left: 8%; font-size: 36px; transform: rotate(-12deg); }
+    .m-2 { bottom: 14%; left: 12%; font-size: 28px; transform: rotate(8deg); animation-delay: 1s; }
+    .m-3 { top: 16%; right: 10%; font-size: 38px; color: rgba(254, 228, 64, 0.25); text-shadow: 0 0 14px rgba(254, 228, 64, 0.5); transform: rotate(14deg); animation-delay: 0.5s; }
+    .m-4 { bottom: 16%; right: 9%; font-size: 30px; color: rgba(255, 77, 141, 0.28); transform: rotate(-10deg); animation-delay: 1.5s; }
+
+    @keyframes floatMenacing {
+      from { transform: translateY(0) scale(1) rotate(-8deg); }
+      to { transform: translateY(-12px) scale(1.06) rotate(-4deg); }
+    }
+
+    .lobby-container {
+      position: relative; z-index: 3;
+      width: 100%; max-width: 680px;
+      background: var(--panel-bg);
+      border: 2px solid rgba(254, 228, 64, 0.45);
+      border-radius: 22px;
+      padding: 24px 22px 20px;
+      box-shadow:
+        0 20px 55px rgba(0, 0, 0, 0.8),
+        0 0 35px rgba(155, 93, 229, 0.35),
+        inset 0 0 24px rgba(0, 245, 212, 0.08);
+      backdrop-filter: blur(12px);
+      text-align: center;
+    }
+
+    .lobby-container::before, .lobby-container::after {
+      content: "★";
+      position: absolute; top: 12px;
+      font-size: 16px; color: var(--jojo-gold);
+      text-shadow: 0 0 10px var(--jojo-gold);
+    }
+    .lobby-container::before { left: 16px; }
+    .lobby-container::after { right: 16px; }
+
+    .game-title {
+      font-size: clamp(24px, 4.5vw, 40px);
+      font-weight: 900;
+      font-style: italic;
+      letter-spacing: 2.5px;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, var(--jolyne-cyan) 0%, var(--jojo-gold) 50%, var(--kira-pink) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.85));
+      margin-bottom: 6px;
+    }
+
+    .subtitle {
+      display: inline-block;
+      padding: 4px 14px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(254, 228, 64, 0.25);
+      font-size: 11px; font-weight: 700;
+      color: #d8dee9; letter-spacing: 2px;
+      margin-bottom: 18px;
+    }
+
+    #btn-open-settings {
+      position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); z-index: 30;
+      background: linear-gradient(135deg, rgba(28, 20, 58, 0.95), rgba(16, 11, 34, 0.95));
+      color: var(--jojo-gold);
+      border: 2px solid var(--jojo-gold);
+      border-radius: 12px;
+      padding: 9px 15px;
+      font-family: inherit;
+      font-weight: 900; font-size: 12px; letter-spacing: 1px;
+      cursor: pointer;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6), 0 0 15px rgba(254, 228, 64, 0.25);
+      transition: all 0.18s ease;
+    }
+    #btn-open-settings:hover {
+      transform: translateY(-2px) scale(1.03);
+      background: var(--jojo-gold);
+      color: #120b24;
+    }
+
+    .menu-grid { display: flex; flex-direction: column; gap: 10px; }
+    .row-btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+
+    .m-btn {
+      flex: 1; min-width: 165px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      border: 2px solid rgba(155, 93, 229, 0.65);
+      background: linear-gradient(145deg, rgba(38, 24, 74, 0.92), rgba(20, 13, 44, 0.95));
+      color: #fff;
+      font-family: inherit;
+      font-size: 14px; font-weight: 900; letter-spacing: 1px;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      transition: all 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+    }
+    .m-btn:hover {
+      transform: translateY(-3px);
+      border-color: var(--jojo-gold);
+      box-shadow: 0 10px 24px rgba(155, 93, 229, 0.5), 0 0 14px rgba(254, 228, 64, 0.35);
+    }
+    .m-btn:active { transform: translateY(0); }
+
+    .m-btn.primary {
+      background: linear-gradient(135deg, #0077b6 0%, #023e8a 100%);
+      border-color: var(--jolyne-blue);
+    }
+    .m-btn.online-btn {
+      background: linear-gradient(135deg, #b5179e 0%, #560bad 100%);
+      border-color: var(--kira-pink);
+    }
+    .m-btn.start-btn {
+      width: 100%; margin-top: 8px;
+      padding: 14px 20px;
+      background: linear-gradient(90deg, #00b4d8 0%, #06d6a0 100%);
+      border: 2px solid #b7efc5;
+      color: #071917;
+      font-size: 16px; font-weight: 900; letter-spacing: 1.5px;
+      box-shadow: 0 0 24px rgba(6, 214, 160, 0.45);
+    }
+    .m-btn.start-btn:disabled {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.15);
+      color: rgba(255, 255, 255, 0.35);
+      cursor: not-allowed; transform: none; box-shadow: none;
+    }
+    .m-btn.back-btn {
+      margin-top: 4px; padding: 9px 14px; font-size: 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1.5px solid rgba(255, 255, 255, 0.18);
+      color: #ced4da;
+      box-shadow: none;
+    }
+
+    /* ================= ВЫБОР ПЕРСОНАЖА ================= */
+    .step-label {
+      font-size: 12px; font-weight: 900; letter-spacing: 1.5px;
+      color: var(--jojo-gold); text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    .char-btn {
+      flex: 1; min-width: 185px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      border: 2px solid rgba(255, 255, 255, 0.16);
+      background: linear-gradient(160deg, rgba(28, 21, 56, 0.95), rgba(14, 10, 30, 0.98));
+      color: #fff;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex; align-items: center; gap: 12px;
+      text-align: left;
+      transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .char-avatar {
+      width: 48px; height: 48px;
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      border: 1.5px solid rgba(255, 255, 255, 0.2);
+    }
+    .char-btn.jolyne .char-avatar { background: radial-gradient(circle, rgba(0, 245, 212, 0.25), rgba(16, 42, 34, 0.9)); border-color: rgba(0, 245, 212, 0.45); }
+    .char-btn.kira .char-avatar { background: radial-gradient(circle, rgba(255, 77, 141, 0.25), rgba(45, 16, 48, 0.9)); border-color: rgba(255, 77, 141, 0.45); }
+    .char-btn.pucci .char-avatar { background: radial-gradient(circle, rgba(254, 228, 64, 0.25), rgba(24, 24, 32, 0.95)); border-color: rgba(254, 228, 64, 0.45); }
+    .char-avatar svg { width: 40px; height: 40px; }
+
+    .char-info { display: flex; flex-direction: column; gap: 3px; }
+    .char-name { font-size: 15px; font-weight: 900; letter-spacing: 1px; }
+    .char-stand { font-size: 10.5px; font-weight: 700; opacity: 0.78; letter-spacing: 0.5px; }
+
+    .char-btn.jolyne:hover, .char-btn.jolyne.selected {
+      border-color: var(--jolyne-cyan);
+      background: linear-gradient(145deg, rgba(0, 119, 182, 0.42), rgba(16, 52, 42, 0.65));
+      box-shadow: 0 0 26px rgba(0, 245, 212, 0.45), inset 0 0 12px rgba(0, 245, 212, 0.2);
+      transform: translateY(-2px);
+    }
+    .char-btn.jolyne.selected .char-stand { color: var(--jolyne-cyan); opacity: 1; }
+
+    .char-btn.kira:hover, .char-btn.kira.selected {
+      border-color: var(--kira-pink);
+      background: linear-gradient(145deg, rgba(155, 93, 229, 0.42), rgba(78, 14, 46, 0.65));
+      box-shadow: 0 0 26px rgba(255, 77, 141, 0.45), inset 0 0 12px rgba(255, 77, 141, 0.2);
+      transform: translateY(-2px);
+    }
+    .char-btn.kira.selected .char-stand { color: #ff85a1; opacity: 1; }
+
+    .char-btn.pucci:hover, .char-btn.pucci.selected {
+      border-color: var(--jojo-gold);
+      background: linear-gradient(145deg, rgba(202, 138, 4, 0.38), rgba(22, 101, 52, 0.55));
+      box-shadow: 0 0 26px rgba(254, 228, 64, 0.45), inset 0 0 12px rgba(74, 222, 128, 0.2);
+      transform: translateY(-2px);
+    }
+    .char-btn.pucci.selected .char-stand { color: var(--jojo-gold); opacity: 1; }
+
+    /* ================= КНОПКА СКИЛЛЫ И ОПИСАНИЕ ================= */
+    #skills-btn-wrap { margin-top: 8px; }
+    #btn-toggle-skills {
+      width: 100%; padding: 10px 14px;
+      border-radius: 12px;
+      border: 1.5px solid var(--jojo-gold);
+      background: linear-gradient(90deg, rgba(254, 228, 64, 0.14), rgba(254, 228, 64, 0.06));
+      color: var(--jojo-gold);
+      font-family: inherit;
+      font-weight: 900; font-size: 12.5px; letter-spacing: 1px;
+      cursor: pointer;
+    }
+    #skills-panel {
+      margin-top: 8px; padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(10, 7, 22, 0.94);
+      border: 1.5px solid rgba(254, 228, 64, 0.35);
+      text-align: left;
+      font-size: 12px; line-height: 1.5;
+      max-height: 160px; overflow-y: auto;
+    }
+    .skill-item { margin-bottom: 7px; padding-bottom: 7px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+    .skill-item:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+    .skill-key {
+      display: inline-block; padding: 2px 7px; border-radius: 6px;
+      background: linear-gradient(135deg, #7209b7, #b5179e);
+      color: #fff; font-weight: 900; font-size: 10.5px; margin-right: 7px;
+    }
+
+    /* ================= ОНЛАЙН ПАНЕЛЬ ================= */
+    .online-box {
+      padding: 14px;
+      border-radius: 16px;
+      background: rgba(10, 7, 24, 0.85);
+      border: 1.5px solid rgba(0, 187, 249, 0.38);
+    }
+    .room-input {
+      padding: 10px 12px; border-radius: 11px;
+      border: 2px solid var(--jolyne-blue);
+      background: #090616; color: var(--jojo-gold);
+      font-family: inherit;
+      font-size: 15px; font-weight: 900;
+      text-transform: uppercase; text-align: center;
+      width: 140px; letter-spacing: 3px;
+      outline: none;
+    }
+    #room-code-wrap {
+      margin: 8px 0; padding: 8px;
+      border-radius: 10px; background: rgba(254, 228, 64, 0.08);
+      border: 1px dashed rgba(254, 228, 64, 0.45);
+    }
+    #room-code-display {
+      font-size: 24px; font-weight: 900; color: var(--jojo-gold);
+      letter-spacing: 5px; margin-top: 2px;
+    }
+    #net-status { font-size: 12px; font-weight: 700; color: #56ccf2; margin-top: 8px; }
+    #ready-status-box {
+      margin-top: 10px; padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(0, 187, 249, 0.1);
+      border: 1px solid rgba(0, 187, 249, 0.3);
+      font-size: 12.5px; font-weight: 700; color: #e0fbfc;
+    }
+
+    /* ================= МОДАЛЬНОЕ ОКНО НАСТРОЕК ================= */
+    #settings-modal {
+      position: fixed; inset: 0; z-index: 40;
+      background: rgba(6, 4, 15, 0.85);
+      backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .settings-card {
+      width: 100%; max-width: 460px;
+      background: linear-gradient(160deg, #1b133a, #100b24);
+      border: 2px solid var(--jojo-gold);
+      border-radius: 20px;
+      padding: 22px;
+      text-align: center;
+    }
+    #controls-guide {
+      margin-top: 12px; padding: 12px;
+      border-radius: 12px; background: rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      text-align: left; font-size: 12px; line-height: 1.7;
+    }
+
+    /* ================= БОЕВОЙ HUD ================= */
+    #hud {
+      position: fixed;
+      top: max(8px, env(safe-area-inset-top));
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      z-index: 10;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+      pointer-events: none;
+    }
+    .hud-side { width: 37%; max-width: 380px; }
+    .hud-name { font-size: 12.5px; font-weight: 900; letter-spacing: 0.8px; margin-bottom: 4px; display: flex; justify-content: space-between; text-shadow: 0 2px 4px #000; }
+    .bar-bg {
+      width: 100%; height: 14px; background: rgba(0, 0, 0, 0.72);
+      border: 1.5px solid rgba(255, 255, 255, 0.35); border-radius: 8px; overflow: hidden; margin-bottom: 4px;
+    }
+    .bar-fill { height: 100%; transition: width 0.12s linear; }
+    #p1-hp-bar { background: linear-gradient(90deg, #00b4d8, #06d6a0); }
+    #enemy-hp-bar { background: linear-gradient(90deg, #ff4d8d, #e63946); }
+    .sub-bar { height: 7px; }
+    #p1-stamina-bar, #enemy-stamina-bar { background: #38bdf8; }
+    #p1-ult-bar { background: linear-gradient(90deg, #fee440, #fb5607); }
+
+    .hud-center {
+      display: flex; flex-direction: column; align-items: center; gap: 5px;
+      pointer-events: auto;
+    }
+    .top-btns { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
+    .hud-btn {
+      padding: 6px 10px; border-radius: 9px;
+      border: 1.5px solid rgba(255, 255, 255, 0.3);
+      background: rgba(18, 13, 38, 0.88); color: #fff;
+      font-family: inherit;
+      font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+    .hud-btn:hover { background: rgba(45, 34, 88, 0.95); border-color: var(--jojo-gold); }
+    #status-banner { font-size: 11.5px; font-weight: 900; color: var(--jojo-gold); text-shadow: 0 2px 6px #000; }
+
+    /* Экранные кнопки управления (ПК + Мобильная адаптация) */
+    #controls {
+      position: fixed;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      z-index: 10;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      pointer-events: none;
+      touch-action: none;
+    }
+    .pad {
+      display: flex; gap: 7px; flex-wrap: wrap; max-width: 48%;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    .btn {
+      padding: 11px 13px; border-radius: 12px;
+      border: 1.5px solid rgba(255, 255, 255, 0.38);
+      background: rgba(20, 15, 44, 0.82); color: #fff;
+      font-family: inherit;
+      font-size: 12px; font-weight: 800; cursor: pointer;
+      touch-action: none;
+      backdrop-filter: blur(4px);
+    }
+    .btn.pressed, .btn:active {
+      transform: scale(0.94);
+      background: rgba(56, 189, 248, 0.45);
+      border-color: var(--jolyne-cyan);
+    }
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn.stand-on { border-color: var(--jolyne-cyan); box-shadow: 0 0 12px rgba(0, 245, 212, 0.6); }
+    .btn.detonate { border-color: var(--jojo-gold); background: rgba(230, 57, 70, 0.75); }
+    .btn.ult-ready { border-color: var(--jojo-gold); background: linear-gradient(135deg, #f77f00, #d62828); animation: pulse 1s infinite; }
+    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+
+    /* Адаптация только для смартфонов / сенсорных экранов */
+    @media (pointer: coarse), (max-width: 920px) {
+      .lobby-container { padding: 14px 16px; border-radius: 16px; max-width: 94vw; }
+      .subtitle { margin-bottom: 10px; font-size: 9.5px; }
+      .char-btn { min-width: 145px; padding: 9px 11px; gap: 9px; }
+      .char-avatar { width: 38px; height: 38px; }
+      .char-avatar svg { width: 32px; height: 32px; }
+      .char-name { font-size: 13px; }
+      .m-btn { padding: 11px 14px; font-size: 13px; }
+      .m-btn.start-btn { padding: 11px 16px; font-size: 14px; }
+
+      .hud-name { font-size: 11px; }
+      .bar-bg { height: 11px; }
+      .sub-bar { height: 6px; }
+      .hud-btn { padding: 5px 8px; font-size: 10px; }
+
+      .pad { gap: 8px; max-width: 49%; }
+      .btn {
+        min-width: 56px;
+        min-height: 46px;
+        padding: 12px 14px;
+        font-size: 12.5px;
+        border-radius: 14px;
+      }
+      #left-pad .btn {
+        min-width: 64px;
+        min-height: 52px;
+        font-size: 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Подсказка для вертикальной ориентации на телефоне -->
+  <div id="rotate-overlay">
+    <div class="rotate-icon">📱</div>
+    <div style="font-size:20px;font-weight:900;color:#fee440;letter-spacing:1px;">ПОВЕРНИТЕ ТЕЛЕФОН</div>
+    <div style="font-size:13px;color:#cbd5e1;max-width:280px;">Для комфортной игры в 2D-файтинг переведите экран в горизонтальный режим</div>
+  </div>
+
+  <div id="game-wrap">
+    <canvas id="game"></canvas>
+
+    <!-- Боевой HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-side">
+        <div class="hud-name"><span id="p1-name">JOLYNE</span><span id="p1-hp-text">1200 / 1200</span></div>
+        <div class="bar-bg"><div id="p1-hp-bar" class="bar-fill" style="width:100%"></div></div>
+        <div class="bar-bg sub-bar"><div id="p1-stamina-bar" class="bar-fill" style="width:100%"></div></div>
+        <div class="hud-name" style="font-size:10.5px;color:#fee440;"><span>УЛЬТА</span><span id="p1-ult-text">0 / 10</span></div>
+        <div class="bar-bg sub-bar"><div id="p1-ult-bar" class="bar-fill" style="width:0%"></div></div>
+      </div>
+
+      <div class="hud-center">
+        <div class="top-btns">
+          <button id="btn-menu" class="hud-btn">🏠 МЕНЮ</button>
+          <button id="btn-rematch" class="hud-btn">🔄 РЕВАНШ</button>
+          <button id="btn-sound-hud" class="hud-btn">🔊 ЗВУК</button>
+          <button id="btn-fullscreen" class="hud-btn">⛶ ЭКРАН</button>
+        </div>
+        <div id="status-banner"></div>
+      </div>
+
+      <div class="hud-side" style="text-align:right;">
+        <div class="hud-name"><span id="enemy-hp-text">1300 / 1300</span><span id="enemy-name">KIRA</span></div>
+        <div class="bar-bg"><div id="enemy-hp-bar" class="bar-fill" style="width:100%;margin-left:auto;"></div></div>
+        <div class="bar-bg sub-bar"><div id="enemy-stamina-bar" class="bar-fill" style="width:100%;margin-left:auto;"></div></div>
+      </div>
+    </div>
+
+    <!-- Экранные кнопки управления -->
+    <div id="controls" class="hidden">
+      <div id="left-pad" class="pad"></div>
+      <div id="right-pad" class="pad" style="justify-content:flex-end;"></div>
+    </div>
+
+    <!-- Главное меню / Лобби -->
+    <div id="select-screen">
+      <canvas id="lobby-bg-canvas"></canvas>
+      <div class="menacing-bg m-1">ゴゴゴ</div>
+      <div class="menacing-bg m-2">ゴゴ</div>
+      <div class="menacing-bg m-3">ゴゴゴ</div>
+      <div class="menacing-bg m-4">ゴゴ</div>
+
+      <button id="btn-open-settings">⚙️ НАСТРОЙКИ</button>
+
+      <div class="lobby-container">
+        <div class="game-title">JOJO: BIZARRE DUEL</div>
+        <div class="subtitle">STONE OCEAN &amp; DIAMOND IS UNBREAKABLE</div>
+
+        <!-- Шаг 1: Главный выбор режима -->
+        <div id="menu-step-main" class="menu-grid">
+          <div class="row-btns">
+            <button id="btn-choose-bots" class="m-btn primary">🤖 С БОТАМИ</button>
+            <button id="btn-choose-online" class="m-btn online-btn">🌐 ОНЛАЙН</button>
+          </div>
+        </div>
+
+        <!-- Шаг 2А: Подменю С ботами -->
+        <div id="menu-step-bots" class="menu-grid hidden">
+          <div class="step-label">ВЫБЕРИТЕ РЕЖИМ ИГРЫ</div>
+          <div class="row-btns">
+            <button id="btn-sub-bot" class="m-btn primary">⚔️ ПРОТИВ БОТА</button>
+            <button id="btn-sub-dummy" class="m-btn">🎯 ТРЕНИРОВКА</button>
+          </div>
+          <button id="btn-back-from-bots" class="m-btn back-btn">← НАЗАД В МЕНЮ</button>
+        </div>
+
+        <!-- Шаг 2Б: Онлайн лобби -->
+        <div id="menu-step-online" class="menu-grid hidden">
+          <div class="step-label">СЕТЕВАЯ ДУЭЛЬ</div>
+          <div class="online-box">
+            <div class="row-btns">
+              <button id="btn-create-room" class="m-btn primary" style="padding:11px 15px;font-size:13px;">➕ СОЗДАТЬ КОМНАТУ</button>
+            </div>
+            <div id="room-code-wrap" class="hidden">
+              <div style="font-size:10.5px;font-weight:800;color:#adb5bd;letter-spacing:1px;">КОД ВАШЕЙ КОМНАТЫ:</div>
+              <div id="room-code-display">-----</div>
+            </div>
+            <div class="row-btns" style="margin-top:10px;">
+              <input id="input-room-code" class="room-input" maxlength="6" placeholder="КОД" />
+              <button id="btn-join-room" class="m-btn online-btn" style="padding:10px 15px;font-size:13px;min-width:110px;">ВОЙТИ</button>
+            </div>
+            <div id="net-status">Создайте комнату или введите код друга</div>
+          </div>
+          <button id="btn-back-from-online" class="m-btn back-btn">← НАЗАД В МЕНЮ</button>
+        </div>
+
+        <!-- Шаг 3: Выбор персонажа -->
+        <div id="menu-step-char" class="menu-grid hidden">
+          <div class="step-label">ВЫБЕРИТЕ БОЙЦА</div>
+          <div class="row-btns">
+            <!-- Джолин -->
+            <button id="btn-pick-jolyne" class="char-btn jolyne">
+              <div class="char-avatar">
+                <svg viewBox="0 0 48 48">
+                  <circle cx="15" cy="11" r="6.5" fill="#1b4332" stroke="#d9ed92" stroke-width="1.8"/>
+                  <circle cx="33" cy="11" r="6.5" fill="#1b4332" stroke="#d9ed92" stroke-width="1.8"/>
+                  <path d="M12 20 L10 38 L16 38 Z" fill="#1b4332"/>
+                  <path d="M36 20 L38 38 L32 38 Z" fill="#1b4332"/>
+                  <circle cx="24" cy="25" r="12" fill="#f2c6a0" stroke="#140e1f" stroke-width="1.8"/>
+                  <rect x="13" y="15" width="22" height="4" rx="2" fill="#d9ed92" stroke="#140e1f" stroke-width="1.2"/>
+                  <polygon points="21,18 33,21 26,28" fill="#d9ed92" stroke="#140e1f" stroke-width="1.2"/>
+                  <circle cx="20" cy="25" r="1.6" fill="#00bbf9"/>
+                  <circle cx="28" cy="25" r="1.6" fill="#00bbf9"/>
+                  <ellipse cx="24" cy="31.5" rx="2.6" ry="1.3" fill="#2d6a4f"/>
+                </svg>
+              </div>
+              <div class="char-info">
+                <span class="char-name">ДЖОЛИН</span>
+                <span class="char-stand">★ STONE FREE</span>
+              </div>
+            </button>
+
+            <!-- Кира -->
+            <button id="btn-pick-kira" class="char-btn kira">
+              <div class="char-avatar">
+                <svg viewBox="0 0 48 48">
+                  <path d="M16 36 L24 44 L32 36 L30 33 L18 33 Z" fill="#7b46a8" stroke="#1b1124" stroke-width="1.5"/>
+                  <circle cx="24" cy="24" r="12" fill="#f1c29b" stroke="#1b1124" stroke-width="1.8"/>
+                  <path d="M12 22 C11 11, 20 8, 28 9 C35 10, 37 16, 36 21 C32 16, 20 15, 12 22 Z" fill="#f4d35e" stroke="#1b1124" stroke-width="1.5"/>
+                  <circle cx="20" cy="23.5" r="1.6" fill="#3a86ff"/>
+                  <circle cx="28" cy="23.5" r="1.6" fill="#3a86ff"/>
+                  <path d="M20 30 Q24 32.5 28 29.5" fill="none" stroke="#5c4738" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="char-info">
+                <span class="char-name">КИРА</span>
+                <span class="char-stand">💣 KILLER QUEEN</span>
+              </div>
+            </button>
+
+            <!-- Пуччи -->
+            <button id="btn-pick-pucci" class="char-btn pucci">
+              <div class="char-avatar">
+                <svg viewBox="0 0 48 48">
+                  <path d="M13 38 L24 44 L35 38 L32 33 L16 33 Z" fill="#18181b" stroke="#eab308" stroke-width="1.5"/>
+                  <rect x="20" y="32" width="8" height="3.5" fill="#ffffff"/>
+                  <path d="M24 37 L24 43 M21.5 39.5 L26.5 39.5" stroke="#facc15" stroke-width="1.6"/>
+                  <circle cx="24" cy="23.5" r="11.5" fill="#9c6635" stroke="#1c1917" stroke-width="1.8"/>
+                  <path d="M12.5 21 C12.5 11, 35.5 11, 35.5 21 L32 18 L28 14 L24 18 L20 14 L16 18 Z" fill="#f8fafc" stroke="#1e293b" stroke-width="1.4"/>
+                  <circle cx="20" cy="23" r="1.6" fill="#7e22ce"/>
+                  <circle cx="28" cy="23" r="1.6" fill="#7e22ce"/>
+                  <path d="M17 20 L21 20.5 M27 20.5 L31 20" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="char-info">
+                <span class="char-name">ПУЧЧИ</span>
+                <span class="char-stand">✝ WHITESNAKE</span>
+              </div>
+            </button>
+          </div>
+
+          <div id="skills-btn-wrap" class="hidden">
+            <button id="btn-toggle-skills">📜 СКИЛЛЫ</button>
+            <div id="skills-panel" class="hidden"></div>
+          </div>
+
+          <div id="ready-status-box" class="hidden"></div>
+          <button id="btn-start-match" class="m-btn start-btn" disabled>▶ НАЧАТЬ</button>
+          <button id="btn-back-from-char" class="m-btn back-btn">← НАЗАД</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальное окно настроек -->
+    <div id="settings-modal" class="hidden">
+      <div class="settings-card">
+        <div style="font-size:20px;font-weight:900;color:#fee440;letter-spacing:1.5px;margin-bottom:14px;">⚙️ НАСТРОЙКИ</div>
+        <div class="menu-grid">
+          <button id="btn-sound-lobby" class="m-btn primary">🔊 ЗВУК: ВКЛ</button>
+          <button id="btn-toggle-controls" class="m-btn">🎮 УПРАВЛЕНИЕ</button>
+        </div>
+        <div id="controls-guide" class="hidden">
+          <div><span class="skill-key">A / D</span> Движение влево / вправо</div>
+          <div><span class="skill-key">W / SPACE</span> Прыжок (перепрыгивает танк Киры)</div>
+          <div><span class="skill-key">S</span> Блок (снижает урон на 75%)</div>
+          <div><span class="skill-key">J / K</span> Удар рукой / Удар ногой</div>
+          <div><span class="skill-key">E</span> Подобрать / бросить предмет</div>
+          <div><span class="skill-key">Q</span> Призыв стенда (Режим 1)</div>
+          <div><span class="skill-key">X</span> Танк Sheer Heart Attack / Подлёт WS</div>
+          <div><span class="skill-key">U / I</span> Спецприёмы стенда</div>
+          <div><span class="skill-key">O / R</span> Ульта</div>
+        </div>
+        <button id="btn-close-settings" class="m-btn back-btn" style="width:100%;margin-top:14px;">✖ ЗАКРЫТЬ</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="lobby-art.js"></script>
+  <script src="fighters.js"></script>
+  <script src="fighters-kira.js"></script>
+  <script src="fighters-pucci.js"></script>
+  <script src="combat.js"></script>
+  <script src="effects.js"></script>
+  <script src="sound.js"></script>
+  <script src="backgrounds.js"></script>
+  <script src="render.js"></script>
+  <script src="menu.js"></script>
+  <script src="net.js"></script>
+  <script src="game-actions.js"></script>
+  <script src="game-loop.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
