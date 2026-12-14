@@ -43,6 +43,7 @@
       chokeBonusTotal: 0,
       chokeHeldPrev: false,
       suspended: 0,
+      suspendedMax: 3.1,
       oraTimer: 0,
       oraTick: 0,
       oraHitsLeft: 0,
@@ -160,6 +161,8 @@
       joinRetryTimer: null,
       connectTimeoutTimer: null,
       firstSyncDone: false,
+      finalStateSent: false,
+      localPredUntil: 0,
       lastUiKey: '',
       lastKeySig: '',
       uiCooldown: 0
@@ -781,14 +784,21 @@
           if (window.EFFECTS) EFFECTS.addMenacing(actor.x, actor.y - 120, '#4ade80');
         }
       } else if (isJolyne) {
+        // 0.0-0.85с: Джолин стреляет нитями, поднимает врага вверх и заматывает в кокон; затем ORA RUSH
         s.active = true;
         s.mode = 1;
-        s.stamina = Math.max(s.stamina, 5.0);
-        target.suspended = 2.6;
-        actor.oraTimer = 2.4;
-        actor.oraTick = 0.05;
+        s.stamina = Math.max(s.stamina, 5.5);
+        target.suspendedMax = 3.1;
+        target.suspended = 3.1;
+        target.y = G.groundY;
+        target.vy = 0;
+        actor.oraTimer = 3.0;
+        actor.oraTick = 0.85;
         actor.oraHitsLeft = 12;
-        if (window.EFFECTS) EFFECTS.addMenacing(actor.x, actor.y - 120, '#38bdf8');
+        if (window.EFFECTS) {
+          EFFECTS.addHitSpark(target.x, target.y - 70, '#38bdf8');
+          EFFECTS.addMenacing(actor.x, actor.y - 120, '#38bdf8');
+        }
       } else {
         const snap = G.history.length > 0 ? G.history[0] : {
           p1X: G.p1.x, p1Y: G.p1.y, p1Hp: G.p1.hp,
@@ -826,8 +836,28 @@
   function triggerLocalOrNetAct(actName) {
     if (G.mode !== 'play' || !G.p1) return;
     if (G.gameMode === 'online' && !G.net.isHost) {
+      G.net.localPredUntil = performance.now() + 220;
       if (actName === 'jump') {
         executeFighterAction(G.p1, G.enemy, 'jump', true);
+      } else if (actName === 'punch' || actName === 'kick') {
+        const s = G.p1.stand;
+        const isPucci = G.p1.charId === 'pucci';
+        const standActive = (s && s.active && (G.p1.charId === 'jolyne' || isPucci || s.mode === 1)) || (isPucci && (G.p1.pucciStage || 1) === 3);
+        const col = isPucci ? '#e2e8f0' : (G.p1.charId === 'jolyne' ? '#38bdf8' : '#ff70a6');
+        if (standActive && s) {
+          s.anim = actName;
+          s.animDur = actName === 'kick' ? 0.38 : 0.22;
+          s.animTimer = s.animDur;
+          if (window.EFFECTS) EFFECTS.addSlash(G.p1.x + G.p1.facing * 75, G.p1.y - 75, G.p1.facing, col, actName === 'kick');
+        } else {
+          G.p1.anim = actName;
+          G.p1.animDur = actName === 'kick' ? 0.32 : 0.2;
+          G.p1.animTimer = G.p1.animDur;
+          if (window.EFFECTS) EFFECTS.addSlash(G.p1.x + G.p1.facing * 65, G.p1.y - 75, G.p1.facing, '#ffffff', actName === 'kick');
+        }
+      } else if (actName === 'st1' && G.p1.stand && G.p1.stand.cd <= 0 && G.p1.stand.stamina >= 1.2) {
+        G.p1.stand.active = !G.p1.stand.active;
+        G.p1.stand.mode = G.p1.stand.active ? 1 : 0;
       }
       sendNet('guest/act', { act: actName });
       return;

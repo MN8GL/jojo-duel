@@ -691,7 +691,7 @@
     </div>
   </div>
 
-  <script src="lobby-art.js"></script>
+    <script src="lobby-art.js"></script>
   <script src="fighters.js"></script>
   <script src="fighters-kira.js"></script>
   <script src="fighters-pucci.js"></script>
@@ -703,13 +703,9 @@
   <script src="menu.js"></script>
   <script src="net.js"></script>
   <script src="game-actions.js"></script>
+  <script src="game-fighters.js"></script>
   <script src="game-loop.js"></script>
-  <script>
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
-    }
-  </script>
+  <script src="patches.js"></script>
+
 </body>
 </html>

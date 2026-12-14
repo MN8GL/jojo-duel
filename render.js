@@ -177,16 +177,27 @@ window.RENDER = {
         ctx.translate(-fighter.x, -fighter.y);
       } else if (fighter.suspended > 0) {
         const gDir = G.gravityDir || 0;
+        const maxSusp = fighter.suspendedMax || 3.1;
+        const elapsed = Math.max(0, maxSusp - fighter.suspended);
+        const rawT = Math.min(1, elapsed / 0.45);
+        const liftEase = 1 - Math.pow(1 - rawT, 3);
+        const flipAngle = liftEase * Math.PI;
+        const struggleWobble = rawT < 1 ? Math.sin(elapsed * 32) * (1 - rawT) * 7 : Math.sin(Date.now() * 0.008) * 1.5;
+
         if (gDir !== 0) {
-          const cx = fighter.x - gDir * 120;
-          const cy = fighter.y;
+          const startCenterX = fighter.x - gDir * 65;
+          const endCenterX = fighter.x - gDir * 120;
+          const cx = startCenterX + (endCenterX - startCenterX) * liftEase;
+          const cy = fighter.y + struggleWobble;
           ctx.translate(cx, cy);
-          ctx.rotate(-gDir * (Math.PI / 2));
-          ctx.scale(1, -1);
+          ctx.rotate(-gDir * (Math.PI / 2) + flipAngle);
           ctx.translate(-fighter.x, -(fighter.y - 65));
         } else {
-          ctx.translate(fighter.x, groundY - 120);
-          ctx.scale(1, -1);
+          const startCenterY = fighter.y - 65;
+          const endCenterY = groundY - 120;
+          const cy = startCenterY + (endCenterY - startCenterY) * liftEase;
+          ctx.translate(fighter.x + struggleWobble, cy);
+          ctx.rotate(flipAngle);
           ctx.translate(-fighter.x, -(fighter.y - 65));
         }
       } else {
@@ -194,6 +205,19 @@ window.RENDER = {
         if ((G.gravityDir || 0) !== 0 && !fighter.cmoonFlying && !isMih) {
           ctx.translate(fighter.x, fighter.y);
           ctx.rotate(-G.gravityDir * (Math.PI / 2));
+          ctx.translate(-fighter.x, -fighter.y);
+        }
+
+        // Судорожное дёрганье и сгибание при удушье нитями Джолин
+        if (fighter.choke > 0) {
+          const tChoke = Date.now() * 0.036;
+          const resist = 1 + (fighter.chokeBonusTotal || 0) * 1.3;
+          const thrashX = Math.sin(tChoke * 1.35) * 4.5 * resist;
+          const crouchY = 7 + Math.abs(Math.sin(tChoke * 0.9)) * 4.5;
+          const bendAng = fighter.facing * (0.16 + Math.sin(tChoke * 1.15) * 0.11 * resist);
+          ctx.translate(fighter.x + thrashX, fighter.y + crouchY);
+          ctx.rotate(bendAng);
+          ctx.scale(1 + Math.sin(tChoke * 2) * 0.03, 0.93);
           ctx.translate(-fighter.x, -fighter.y);
         }
 
@@ -205,7 +229,6 @@ window.RENDER = {
           ctx.translate(-fighter.x, -fighter.y);
         }
 
-        // Усыпление в жиже Whitesnake: обрезаем нижнюю границу, чтобы утонувшие ноги не торчали снизу из лужи
         if (isSleepingInGoo) {
           ctx.beginPath();
           ctx.rect(fighter.x - 140, fighter.y - 240, 280, 242);
@@ -220,7 +243,6 @@ window.RENDER = {
       }
 
       if (isInverted && fighter.hp > 0) {
-        // Аппаратная окраска тела бойца в ярко-красный мясной цвет через source-atop (60 FPS без лагов)
         const buf = this.getTintBuffer();
         const bctx = buf.getContext('2d');
         bctx.clearRect(0, 0, buf.width, buf.height);
@@ -262,9 +284,22 @@ window.RENDER = {
     if (G.gameMode === 'dummy') {
       ctx.save();
       if (enemy.suspended > 0) {
-        ctx.translate(enemy.x, groundY - 120);
-        ctx.scale(1, -1);
+        const maxSusp = enemy.suspendedMax || 3.1;
+        const elapsed = Math.max(0, maxSusp - enemy.suspended);
+        const rawT = Math.min(1, elapsed / 0.45);
+        const liftEase = 1 - Math.pow(1 - rawT, 3);
+        const startCenterY = groundY - 62;
+        const endCenterY = groundY - 120;
+        const cy = startCenterY + (endCenterY - startCenterY) * liftEase;
+        ctx.translate(enemy.x, cy);
+        ctx.rotate(liftEase * Math.PI);
         ctx.translate(-enemy.x, -(groundY - 62));
+      } else if (enemy.choke > 0) {
+        const tChoke = Date.now() * 0.036;
+        const thrashX = Math.sin(tChoke * 1.35) * 5;
+        ctx.translate(enemy.x + thrashX, groundY);
+        ctx.rotate(Math.sin(tChoke * 1.15) * 0.14);
+        ctx.translate(-enemy.x, -groundY);
       }
       ctx.strokeStyle = '#6c757d'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(enemy.x, 0); ctx.lineTo(enemy.x, groundY - 125); ctx.stroke();
       ctx.fillStyle = enemy.flash > 0 ? '#fff' : '#d62828'; ctx.beginPath(); ctx.roundRect(enemy.x - 22, groundY - 125, 44, 105, 16); ctx.fill();

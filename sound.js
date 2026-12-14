@@ -22,12 +22,16 @@ window.SOUND = {
     explosion: 'sounds/explosion.mp3',
     btd: 'sounds/btd.mp3',
     sha: 'sounds/sha.mp3',
+    shesterenka: 'sounds/shesterenka3.mp3',
     hit: 'sounds/hit.mp3',
     slash: 'sounds/slash.mp3',
     block: 'sounds/block.mp3',
     string: 'sounds/string.mp3',
     mih: 'sounds/made_in_heaven_test_animationyoutubetomp3.mp3'
   },
+
+  shaGearAudio: null,
+  shaGearPlaying: false,
 
   init() {
     if (!this.ctx) {
@@ -71,6 +75,16 @@ window.SOUND = {
       this.samples[key] = audio;
     }
 
+    const gear = new Audio('sounds/shesterenka3.mp3');
+    gear.loop = true;
+    gear.preload = 'auto';
+    gear.volume = 0.72;
+    gear._ready = true;
+    gear.addEventListener('error', () => {
+      gear._ready = false;
+    }, { once: true });
+    this.shaGearAudio = gear;
+
     ['lobby', 'battle'].forEach((trackName) => {
       const a = new Audio(`sounds/bgm_${trackName}.mp3`);
       a.loop = true;
@@ -82,6 +96,28 @@ window.SOUND = {
       }, { once: true });
       this.bgm[trackName] = a;
     });
+  },
+
+  updateShaGearLoop(active) {
+    const gear = this.shaGearAudio;
+    if (!gear || !gear._ready) return;
+
+    const shouldPlay = Boolean(active) && !this.muted && this.unlocked;
+    if (shouldPlay) {
+      if (gear.paused) {
+        gear.volume = 0.72;
+        gear.play().catch(() => {});
+      }
+      this.shaGearPlaying = true;
+    } else {
+      if (!gear.paused || this.shaGearPlaying) {
+        try {
+          gear.pause();
+          gear.currentTime = 0;
+        } catch (e) {}
+      }
+      this.shaGearPlaying = false;
+    }
   },
 
   switchMusic(targetName) {
@@ -146,8 +182,16 @@ window.SOUND = {
 
   startMusicWatcher() {
     setInterval(() => {
+      const G = window.G;
+      const inBattle = Boolean(G && G.mode === 'play');
+      const hasShaOnField = inBattle && Boolean(
+        (G.p1 && G.p1.hp > 0 && G.p1.stand && G.p1.stand.sha && G.p1.stand.sha.active) ||
+        (G.enemy && G.enemy.hp > 0 && G.enemy.stand && G.enemy.stand.sha && G.enemy.stand.sha.active)
+      );
+      this.updateShaGearLoop(hasShaOnField);
+
       if (!this.unlocked) return;
-      const desired = (window.G && window.G.mode === 'play') ? 'battle' : 'lobby';
+      const desired = inBattle ? 'battle' : 'lobby';
       if (this.bgm.current !== desired) {
         this.switchMusic(desired);
       }
@@ -156,7 +200,7 @@ window.SOUND = {
         curTrack.volume = desired === 'battle' ? 0.34 : 0.38;
         curTrack.play().catch(() => {});
       }
-    }, 200);
+    }, 100);
   },
 
   playSample(key, volume = 0.95, maxDurationSec = 0) {
@@ -194,6 +238,9 @@ window.SOUND = {
     this.muted = !this.muted;
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime, 0.02);
+    }
+    if (this.muted) {
+      this.updateShaGearLoop(false);
     }
     ['lobby', 'battle'].forEach((name) => {
       const tr = this.bgm[name];

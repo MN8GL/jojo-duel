@@ -1,11 +1,34 @@
 window.BACKGROUNDS = {
   current: 'prison',
   caches: {},
+  customImages: {},
 
   pickRandom() {
     const arenas = ['prison', 'morioh'];
     this.current = arenas[Math.floor(Math.random() * arenas.length)];
     this.caches = {};
+  },
+
+  // Поддержка пользовательских PNG/JPG/WEBP задников из папки images/ (images/prison.png, images/morioh.png)
+  getCustomImage(arenaName) {
+    if (this.customImages[arenaName] !== undefined) return this.customImages[arenaName];
+    this.customImages[arenaName] = null;
+    const exts = ['png', 'jpg', 'webp'];
+    let idx = 0;
+    const tryNext = () => {
+      if (idx >= exts.length) return;
+      const img = new Image();
+      img.onload = () => {
+        this.customImages[arenaName] = img;
+      };
+      img.onerror = () => {
+        idx++;
+        tryNext();
+      };
+      img.src = `images/${arenaName}.${exts[idx]}`;
+    };
+    tryNext();
+    return null;
   },
 
   ensureCache(W, H, groundY, isMihAccel = false, isNightMih = false) {
@@ -66,8 +89,24 @@ window.BACKGROUNDS = {
 
     const isMihAccel = Boolean(mihFighter);
     const isNightMih = isMihAccel ? Math.floor(Date.now() * 0.0014) % 2 === 1 : false;
-
     const pad = Math.max(W, H);
+
+    // Если игрок положил свой арт images/prison.png или images/morioh.png — рисуем его с лёгким параллаксом
+    const customImg = !isMihAccel ? this.getCustomImage(this.current) : null;
+    if (customImg && customImg.complete && customImg.naturalWidth > 0) {
+      const camX = G.p1 ? ((G.p1.x / W) - 0.5) * -28 : 0;
+      const scale = Math.max((W + 80) / customImg.naturalWidth, (groundY + 40) / customImg.naturalHeight);
+      const dw = customImg.naturalWidth * scale;
+      const dh = customImg.naturalHeight * scale;
+      ctx.fillStyle = '#070b19';
+      ctx.fillRect(-pad, -pad, W + pad * 2, H + pad * 2);
+      ctx.drawImage(customImg, (W - dw) * 0.5 + camX, groundY - dh + 15, dw, dh);
+      this.drawFloorStrip(ctx, W, H, groundY, pad, this.current === 'morioh');
+      this.drawAnimeAtmosphere(ctx, W, H, groundY, G);
+      this.drawSideWalls(ctx, W, H, groundY, G.gravityDir || 0);
+      return;
+    }
+
     const cached = this.ensureCache(W, H, groundY, isMihAccel, isNightMih);
     ctx.drawImage(cached, -pad, -pad);
 
@@ -77,9 +116,80 @@ window.BACKGROUNDS = {
 
     if (isMihAccel) {
       this.drawMihWind(ctx, W, H, groundY);
+    } else {
+      this.drawAnimeAtmosphere(ctx, W, H, groundY, G);
     }
 
     this.drawSideWalls(ctx, W, H, groundY, G.gravityDir || 0);
+  },
+
+  // Аниме-атмосфера: парящие пылинки света, контровой свет под бойцами и JoJo-цветокор при призыве стенда/ульте
+  drawAnimeAtmosphere(ctx, W, H, groundY, G) {
+    const t = Date.now() * 0.001;
+    const isMorioh = this.current === 'morioh';
+
+    // 1. Парящие световые частицы в воздухе
+    ctx.save();
+    ctx.fillStyle = isMorioh ? 'rgba(254, 240, 138, 0.35)' : 'rgba(186, 230, 253, 0.28)';
+    for (let i = 0; i < 14; i++) {
+      const px = ((i * 173 + t * (12 + (i % 4) * 5)) % (W + 40)) - 20;
+      const py = ((i * 97 + Math.sin(t * 1.4 + i) * 18) % Math.max(80, groundY - 30)) + 20;
+      const r = 1.3 + (i % 3) * 0.7;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Мягкие световые пятна на земле под бойцами и стендами
+    [G.p1, G.enemy].forEach((f) => {
+      if (!f || f.hp <= 0) return;
+      const col = f.charId === 'kira'
+        ? 'rgba(255, 112, 166, 0.22)'
+        : (f.charId === 'pucci' ? 'rgba(253, 224, 71, 0.2)' : 'rgba(56, 189, 248, 0.22)');
+      const g = ctx.createRadialGradient(f.x, groundY + 4, 4, f.x, groundY + 4, f.stand && f.stand.active ? 95 : 55);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(f.x, groundY + 4, f.stand && f.stand.active ? 95 : 55, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 3. Фирменная JoJo-виньетка и лучи скорости при ульте или призыве стенда
+    const ultActive = (G.p1 && (G.p1.oraTimer > 0 || G.p1.choke > 0)) ||
+                      (G.enemy && (G.enemy.oraTimer > 0 || G.enemy.choke > 0));
+    if (ultActive) {
+      ctx.fillStyle = 'rgba(88, 28, 135, 0.16)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.lineWidth = 2;
+      const cx = W * 0.5;
+      const cy = groundY * 0.45;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2 + t * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * 260, cy + Math.sin(a) * 260);
+        ctx.lineTo(cx + Math.cos(a) * 650, cy + Math.sin(a) * 650);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  },
+
+  drawFloorStrip(ctx, W, H, groundY, pad, isMorioh) {
+    const floorGrad = ctx.createLinearGradient(0, groundY, 0, H + pad);
+    floorGrad.addColorStop(0, isMorioh ? '#334155' : '#1e293b');
+    floorGrad.addColorStop(0.25, isMorioh ? '#1e293b' : '#0f172a');
+    floorGrad.addColorStop(1, '#070b19');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(-pad, groundY, W + pad * 2, H - groundY + pad);
+
+    ctx.strokeStyle = isMorioh ? '#f59e0b' : '#38bdf8';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-pad, groundY);
+    ctx.lineTo(W + pad, groundY);
+    ctx.stroke();
   },
 
   drawMihAwakenBackground(ctx, W, H, groundY) {
@@ -87,7 +197,6 @@ window.BACKGROUNDS = {
     const t = Date.now() * 0.004;
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
 
-    // Сияющий небесный бело-золотой градиент по всей арене
     const sky = ctx.createRadialGradient(W * 0.5, groundY * 0.35, 30, W * 0.5, groundY * 0.45, Math.max(W, H) * 0.85);
     sky.addColorStop(0, '#ffffff');
     sky.addColorStop(0.35, pulse > 0.5 ? '#fef9c3' : '#f0f9ff');
@@ -96,7 +205,6 @@ window.BACKGROUNDS = {
     ctx.fillStyle = sky;
     ctx.fillRect(-pad, -pad, W + pad * 2, H + pad * 2);
 
-    // Расходящиеся небесные лучи света из центра
     ctx.save();
     ctx.translate(W * 0.5, groundY * 0.32);
     ctx.rotate(t * 0.25);
@@ -111,7 +219,6 @@ window.BACKGROUNDS = {
       ctx.fill();
     }
 
-    // Гигантский вращающийся циферблат ускорения времени на заднем плане
     const radius = Math.min(W, H) * 0.36;
     ctx.strokeStyle = 'rgba(202, 138, 4, 0.42)';
     ctx.lineWidth = 4;
@@ -134,7 +241,6 @@ window.BACKGROUNDS = {
     ctx.stroke();
     ctx.restore();
 
-    // Светящийся пол арены
     const floorGrad = ctx.createLinearGradient(0, groundY, 0, H + pad);
     floorGrad.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
     floorGrad.addColorStop(1, 'rgba(226, 232, 240, 0.98)');
@@ -154,8 +260,16 @@ window.BACKGROUNDS = {
     const ext = Math.max(W, H);
     ctx.save();
     if (this.current === 'morioh') {
-      ctx.fillStyle = '#3b0764';
+      const wGradL = ctx.createLinearGradient(0, 0, wallW, 0);
+      wGradL.addColorStop(0, '#2e1065');
+      wGradL.addColorStop(1, '#581c87');
+      ctx.fillStyle = wGradL;
       ctx.fillRect(-ext, -ext, wallW + ext, H + ext * 2);
+
+      const wGradR = ctx.createLinearGradient(W - wallW, 0, W, 0);
+      wGradR.addColorStop(0, '#581c87');
+      wGradR.addColorStop(1, '#2e1065');
+      ctx.fillStyle = wGradR;
       ctx.fillRect(W - wallW, -ext, wallW + ext, H + ext * 2);
 
       ctx.fillStyle = '#fde047';
@@ -163,15 +277,23 @@ window.BACKGROUNDS = {
         ctx.fillRect(10, wy, 20, 26);
         ctx.fillRect(W - 30, wy, 20, 26);
       }
-      ctx.fillStyle = '#581c87';
-      ctx.fillRect(wallW - 4, -ext, 4, H + ext * 2);
-      ctx.fillRect(W - wallW, -ext, 4, H + ext * 2);
+      ctx.fillStyle = '#a855f7';
+      ctx.fillRect(wallW - 3, -ext, 3, H + ext * 2);
+      ctx.fillRect(W - wallW, -ext, 3, H + ext * 2);
     } else {
-      ctx.fillStyle = '#1e293b';
+      const wGradL = ctx.createLinearGradient(0, 0, wallW, 0);
+      wGradL.addColorStop(0, '#0f172a');
+      wGradL.addColorStop(1, '#1e293b');
+      ctx.fillStyle = wGradL;
       ctx.fillRect(-ext, -ext, wallW + ext, H + ext * 2);
+
+      const wGradR = ctx.createLinearGradient(W - wallW, 0, W, 0);
+      wGradR.addColorStop(0, '#1e293b');
+      wGradR.addColorStop(1, '#0f172a');
+      ctx.fillStyle = wGradR;
       ctx.fillRect(W - wallW, -ext, wallW + ext, H + ext * 2);
 
-      ctx.strokeStyle = '#475569';
+      ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2;
       ctx.beginPath();
       for (let wy = -ext + 20; wy < H + ext - 20; wy += 45) {
@@ -179,16 +301,18 @@ window.BACKGROUNDS = {
         ctx.moveTo(W - wallW, wy); ctx.lineTo(W, wy);
       }
       ctx.stroke();
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(wallW - 4, -ext, 4, H + ext * 2);
-      ctx.fillRect(W - wallW, -ext, 4, H + ext * 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(wallW - 3, -ext, 3, H + ext * 2);
+      ctx.fillRect(W - wallW, -ext, 3, H + ext * 2);
+      ctx.globalAlpha = 1;
     }
 
     if (gravityDir === -1) {
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.38)';
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.45)';
       ctx.fillRect(wallW - 5, -ext, 6, H + ext * 2);
     } else if (gravityDir === 1) {
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.38)';
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.45)';
       ctx.fillRect(W - wallW - 1, -ext, 6, H + ext * 2);
     }
     ctx.restore();
@@ -211,115 +335,164 @@ window.BACKGROUNDS = {
   },
 
   buildPrisonStatic(ctx, W, H, groundY, pad, isMihAccel = false, isNightMih = false) {
-    ctx.fillStyle = '#070b19';
+    ctx.fillStyle = '#050814';
     ctx.fillRect(-pad, -pad, W + pad * 2, H + pad * 2);
 
     const sky = ctx.createLinearGradient(0, -pad, 0, groundY);
     if (isMihAccel && !isNightMih) {
-      sky.addColorStop(0, '#bae6fd');
-      sky.addColorStop(0.7, '#fef08a');
-      sky.addColorStop(1, '#fdba74');
+      sky.addColorStop(0, '#7dd3fc');
+      sky.addColorStop(0.65, '#fef08a');
+      sky.addColorStop(1, '#fb923c');
     } else {
-      sky.addColorStop(0, '#070b19');
-      sky.addColorStop(0.7, '#111b36');
-      sky.addColorStop(1, '#1d2d50');
+      sky.addColorStop(0, '#040712');
+      sky.addColorStop(0.55, '#0f172a');
+      sky.addColorStop(0.85, '#1e293b');
+      sky.addColorStop(1, '#0c4a6e');
     }
     ctx.fillStyle = sky;
     ctx.fillRect(-pad, -pad, W + pad * 2, groundY + pad);
 
     if (!isMihAccel || isNightMih) {
+      // Звёзды и туманность
       ctx.fillStyle = '#ffffff';
-      for (let i = 0; i < 65; i++) {
+      for (let i = 0; i < 85; i++) {
         const sx = ((i * 197) % (W + pad)) - pad * 0.5;
         const sy = ((i * 89) % Math.max(60, groundY + pad * 0.5 - 140)) - pad * 0.5;
-        const r = (i % 3 === 0) ? 1.7 : 1.0;
-        ctx.globalAlpha = 0.4 + (i % 5) * 0.12;
+        const r = (i % 4 === 0) ? 1.8 : 1.0;
+        ctx.globalAlpha = 0.35 + (i % 5) * 0.13;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
 
-      const moonX = W * 0.8;
-      const moonY = Math.max(75, groundY * 0.22);
-      const moonGlow = ctx.createRadialGradient(moonX, moonY, 15, moonX, moonY, 90);
-      moonGlow.addColorStop(0, 'rgba(224, 242, 254, 0.38)');
+      // Крупная атмосфера луны с кратерами
+      const moonX = W * 0.78;
+      const moonY = Math.max(85, groundY * 0.24);
+      const moonGlow = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 135);
+      moonGlow.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
+      moonGlow.addColorStop(0.5, 'rgba(56, 189, 248, 0.14)');
       moonGlow.addColorStop(1, 'rgba(224, 242, 254, 0)');
       ctx.fillStyle = moonGlow;
       ctx.beginPath();
-      ctx.arc(moonX, moonY, 90, 0, Math.PI * 2);
+      ctx.arc(moonX, moonY, 135, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#f8fafc';
       ctx.beginPath();
-      ctx.arc(moonX, moonY, 32, 0, Math.PI * 2);
+      ctx.arc(moonX, moonY, 36, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.beginPath();
+      ctx.arc(moonX - 10, moonY - 6, 8, 0, Math.PI * 2);
+      ctx.arc(moonX + 12, moonY + 8, 6, 0, Math.PI * 2);
+      ctx.arc(moonX + 4, moonY - 14, 4.5, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    const seaY = groundY - 95;
-    ctx.fillStyle = (isMihAccel && !isNightMih) ? '#0284c7' : '#0f294a';
-    ctx.fillRect(-pad, seaY, W + pad * 2, 30);
+    // Океан у тюрьмы Green Dolphin Street с лунной дорожкой
+    const seaY = groundY - 98;
+    const seaGrad = ctx.createLinearGradient(0, seaY, 0, seaY + 36);
+    seaGrad.addColorStop(0, (isMihAccel && !isNightMih) ? '#0284c7' : '#0c4a6e');
+    seaGrad.addColorStop(1, '#082f49');
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(-pad, seaY, W + pad * 2, 36);
 
-    ctx.fillStyle = '#0b132b';
-    ctx.fillRect(W * 0.08, groundY - 140, 140, 140);
-    ctx.fillRect(W * 0.62, groundY - 115, 190, 115);
-
-    ctx.fillStyle = '#38bdf8';
-    ctx.globalAlpha = 0.45;
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 5; col++) {
-        ctx.fillRect(W * 0.08 + 16 + col * 24, groundY - 125 + row * 28, 12, 16);
-      }
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.22)';
+    for (let wy = seaY + 5; wy < seaY + 30; wy += 6) {
+      const rw = 55 - (wy - seaY);
+      ctx.fillRect(W * 0.78 - rw * 0.5, wy, rw, 2);
     }
-    ctx.globalAlpha = 1;
 
+    // Многослойные тюремные корпуса с объёмной тенью и окнами
+    const drawBlock = (bx, bw, bh, winCol) => {
+      const g = ctx.createLinearGradient(bx, groundY - bh, bx + bw, groundY);
+      g.addColorStop(0, '#1e293b');
+      g.addColorStop(1, '#090d16');
+      ctx.fillStyle = g;
+      ctx.fillRect(bx, groundY - bh, bw, bh);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx, groundY - bh, bw, bh);
+
+      ctx.fillStyle = winCol;
+      ctx.globalAlpha = 0.42;
+      for (let r = 16; r < bh - 26; r += 26) {
+        for (let c = 14; c < bw - 18; c += 22) {
+          ctx.fillRect(bx + c, groundY - bh + r, 10, 14);
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    drawBlock(W * 0.07, 155, 165, '#38bdf8');
+    drawBlock(W * 0.58, 210, 130, '#7dd3fc');
+
+    // Сторожевая вышка
     const tx = W * 0.28;
     ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4.5;
     ctx.beginPath();
-    ctx.moveTo(tx - 16, groundY);
-    ctx.lineTo(tx - 6, groundY - 190);
-    ctx.moveTo(tx + 16, groundY);
-    ctx.lineTo(tx + 6, groundY - 190);
+    ctx.moveTo(tx - 18, groundY);
+    ctx.lineTo(tx - 6, groundY - 205);
+    ctx.moveTo(tx + 18, groundY);
+    ctx.lineTo(tx + 6, groundY - 205);
+    ctx.moveTo(tx - 13, groundY - 80);
+    ctx.lineTo(tx + 11, groundY - 135);
+    ctx.moveTo(tx + 13, groundY - 80);
+    ctx.lineTo(tx - 11, groundY - 135);
     ctx.stroke();
 
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(tx - 18, groundY - 212, 36, 22);
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(tx - 12, groundY - 206, 24, 8);
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(tx - 20, groundY - 228, 40, 24);
+    ctx.strokeRect(tx - 20, groundY - 228, 40, 24);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(tx - 14, groundY - 222, 28, 9);
 
+    // Забор с колючей проволокой
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 2;
-    const fenceY = groundY - 46;
+    const fenceY = groundY - 52;
     ctx.beginPath();
     ctx.moveTo(-pad, fenceY);
     ctx.lineTo(W + pad, fenceY);
-    ctx.stroke();
-    ctx.beginPath();
-    for (let x = -pad; x < W + pad; x += 26) {
+    for (let x = -pad; x < W + pad; x += 24) {
       ctx.moveTo(x, fenceY);
       ctx.lineTo(x, groundY);
     }
     ctx.stroke();
 
+    // Колючая проволока сверху забора
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let x = -pad; x < W + pad; x += 14) {
+      ctx.arc(x + 7, fenceY - 4, 5, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    // Пол двора тюрьмы с перспективой и неоновой кромкой
     const floorGrad = ctx.createLinearGradient(0, groundY, 0, H + pad);
     floorGrad.addColorStop(0, '#1e293b');
-    floorGrad.addColorStop(0.25, '#0f172a');
-    floorGrad.addColorStop(1, '#070b19');
+    floorGrad.addColorStop(0.22, '#0f172a');
+    floorGrad.addColorStop(1, '#040712');
     ctx.fillStyle = floorGrad;
     ctx.fillRect(-pad, groundY, W + pad * 2, H - groundY + pad);
 
-    ctx.strokeStyle = '#334155';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    for (let x = -pad; x < W + pad; x += 70) {
+    for (let x = -pad; x < W + pad; x += 75) {
       ctx.moveTo(x, groundY);
-      ctx.lineTo(x - 25, groundY + 180);
+      ctx.lineTo(x - 32, groundY + 190);
     }
     ctx.stroke();
 
     ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(-pad, groundY);
     ctx.lineTo(W + pad, groundY);
@@ -327,110 +500,142 @@ window.BACKGROUNDS = {
   },
 
   drawPrisonDynamic(ctx, W, H, groundY) {
-    const t = Date.now() * 0.0012;
+    const t = Date.now() * 0.0011;
     const tx = W * 0.28;
-    const beamAngle = Math.sin(t) * 0.45 + 0.35;
+    const beamAngle = Math.sin(t) * 0.48 + 0.32;
     ctx.save();
-    ctx.translate(tx, groundY - 202);
+    ctx.translate(tx, groundY - 216);
     ctx.rotate(beamAngle);
-    const beam = ctx.createLinearGradient(0, 0, 0, 260);
-    beam.addColorStop(0, 'rgba(186, 230, 253, 0.32)');
+    const beam = ctx.createLinearGradient(0, 0, 0, 290);
+    beam.addColorStop(0, 'rgba(186, 230, 253, 0.38)');
+    beam.addColorStop(0.6, 'rgba(56, 189, 248, 0.12)');
     beam.addColorStop(1, 'rgba(186, 230, 253, 0)');
     ctx.fillStyle = beam;
     ctx.beginPath();
-    ctx.moveTo(-8, 0);
-    ctx.lineTo(8, 0);
-    ctx.lineTo(75, 260);
-    ctx.lineTo(-75, 260);
+    ctx.moveTo(-9, 0);
+    ctx.lineTo(9, 0);
+    ctx.lineTo(88, 290);
+    ctx.lineTo(-88, 290);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   },
 
   buildMoriohStatic(ctx, W, H, groundY, pad, isMihAccel = false, isNightMih = false) {
-    ctx.fillStyle = (isMihAccel && isNightMih) ? '#090d16' : '#1e1b4b';
+    ctx.fillStyle = (isMihAccel && isNightMih) ? '#090d16' : '#2e1065';
     ctx.fillRect(-pad, -pad, W + pad * 2, H + pad * 2);
 
+    // Каноничное золотисто-розовое небо Морио с солнечным диском
     const sky = ctx.createLinearGradient(0, -pad, 0, groundY);
     if (isMihAccel && isNightMih) {
       sky.addColorStop(0, '#090d16');
-      sky.addColorStop(0.7, '#1e1b4b');
-      sky.addColorStop(1, '#312e81');
+      sky.addColorStop(0.65, '#1e1b4b');
+      sky.addColorStop(1, '#4c1d95');
     } else {
-      sky.addColorStop(0, '#f59e0b');
-      sky.addColorStop(0.7, '#fbbf24');
-      sky.addColorStop(1, '#fde68a');
+      sky.addColorStop(0, '#d97706');
+      sky.addColorStop(0.45, '#f59e0b');
+      sky.addColorStop(0.78, '#fbbf24');
+      sky.addColorStop(1, '#fef08a');
     }
     ctx.fillStyle = sky;
     ctx.fillRect(-pad, -pad, W + pad * 2, groundY + pad);
 
-    ctx.fillStyle = (isMihAccel && isNightMih) ? 'rgba(99, 102, 241, 0.25)' : 'rgba(244, 114, 182, 0.32)';
+    if (!isMihAccel || !isNightMih) {
+      const sunX = W * 0.5;
+      const sunY = groundY * 0.34;
+      const sunGlow = ctx.createRadialGradient(sunX, sunY, 20, sunX, sunY, 220);
+      sunGlow.addColorStop(0, 'rgba(255, 255, 255, 0.75)');
+      sunGlow.addColorStop(0.35, 'rgba(254, 240, 138, 0.42)');
+      sunGlow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 220, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Стилизованные облака JoJo
+    ctx.fillStyle = (isMihAccel && isNightMih) ? 'rgba(129, 140, 248, 0.25)' : 'rgba(244, 114, 182, 0.38)';
     const clouds = [
-      [W * 0.16, groundY * 0.22, 75, 22],
-      [W * 0.52, groundY * 0.16, 95, 26],
-      [W * 0.84, groundY * 0.26, 70, 20]
+      [W * 0.16, groundY * 0.2, 85, 22],
+      [W * 0.52, groundY * 0.14, 110, 26],
+      [W * 0.84, groundY * 0.24, 80, 20]
     ];
     for (const [cx, cy, rx, ry] of clouds) {
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - rx * 0.45, cy + 5, rx * 0.55, ry * 0.75, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + rx * 0.45, cy + 5, rx * 0.55, ry * 0.75, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.fillStyle = (isMihAccel && isNightMih) ? '#312e81' : '#a855f7';
+    // Фиолетовые холмы Морио
+    const hillGrad = ctx.createLinearGradient(0, groundY - 175, 0, groundY);
+    hillGrad.addColorStop(0, (isMihAccel && isNightMih) ? '#312e81' : '#9333ea');
+    hillGrad.addColorStop(1, (isMihAccel && isNightMih) ? '#1e1b4b' : '#581c87');
+    ctx.fillStyle = hillGrad;
     ctx.beginPath();
     ctx.moveTo(-pad, groundY);
-    ctx.lineTo(-pad, groundY - 95);
-    ctx.lineTo(0, groundY - 95);
-    ctx.quadraticCurveTo(W * 0.25, groundY - 165, W * 0.5, groundY - 90);
-    ctx.quadraticCurveTo(W * 0.78, groundY - 150, W, groundY - 85);
-    ctx.lineTo(W + pad, groundY - 85);
+    ctx.lineTo(-pad, groundY - 105);
+    ctx.lineTo(0, groundY - 105);
+    ctx.quadraticCurveTo(W * 0.25, groundY - 175, W * 0.5, groundY - 95);
+    ctx.quadraticCurveTo(W * 0.78, groundY - 160, W, groundY - 90);
+    ctx.lineTo(W + pad, groundY - 90);
     ctx.lineTo(W + pad, groundY);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = (isMihAccel && isNightMih) ? '#14532d' : '#65a30d';
-    ctx.fillRect(-pad, groundY - 58, W + pad * 2, 58);
+    ctx.fillStyle = (isMihAccel && isNightMih) ? '#14532d' : '#4d7c0f';
+    ctx.fillRect(-pad, groundY - 62, W + pad * 2, 62);
 
+    // Дома Морио с тенями и деталями
     const houses = [
-      { x: W * 0.1, w: 92, h: 68, roof: '#7e22ce' },
-      { x: W * 0.34, w: 110, h: 78, roof: '#be185d' },
-      { x: W * 0.68, w: 96, h: 72, roof: '#6d28d9' },
-      { x: W * 0.85, w: 84, h: 64, roof: '#9333ea' }
+      { x: W * 0.09, w: 96, h: 74, roof: '#7e22ce' },
+      { x: W * 0.34, w: 118, h: 86, roof: '#be185d' },
+      { x: W * 0.67, w: 102, h: 78, roof: '#6d28d9' },
+      { x: W * 0.84, w: 88, h: 68, roof: '#9333ea' }
     ];
     for (const hs of houses) {
       ctx.fillStyle = '#f8fafc';
       ctx.fillRect(hs.x, groundY - hs.h, hs.w, hs.h);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+      ctx.fillRect(hs.x + hs.w * 0.65, groundY - hs.h, hs.w * 0.35, hs.h);
+
       ctx.fillStyle = hs.roof;
       ctx.beginPath();
-      ctx.moveTo(hs.x - 8, groundY - hs.h);
-      ctx.lineTo(hs.x + hs.w * 0.5, groundY - hs.h - 26);
-      ctx.lineTo(hs.x + hs.w + 8, groundY - hs.h);
+      ctx.moveTo(hs.x - 9, groundY - hs.h);
+      ctx.lineTo(hs.x + hs.w * 0.5, groundY - hs.h - 28);
+      ctx.lineTo(hs.x + hs.w + 9, groundY - hs.h);
       ctx.closePath();
       ctx.fill();
+
       ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(hs.x + 16, groundY - hs.h + 18, 18, 18);
-      ctx.fillRect(hs.x + hs.w - 34, groundY - hs.h + 18, 18, 18);
+      ctx.fillRect(hs.x + 16, groundY - hs.h + 18, 18, 20);
+      ctx.fillRect(hs.x + hs.w - 34, groundY - hs.h + 18, 18, 20);
     }
 
-    ctx.strokeStyle = '#3f3f46';
-    ctx.lineWidth = 4;
+    // Линии электропередач (культовый силуэт Diamond is Unbreakable)
+    ctx.strokeStyle = '#27272a';
+    ctx.lineWidth = 4.5;
     const poles = [W * 0.22, W * 0.78];
     for (const px of poles) {
       ctx.beginPath();
       ctx.moveTo(px, groundY);
-      ctx.lineTo(px, groundY - 165);
-      ctx.moveTo(px - 14, groundY - 150);
-      ctx.lineTo(px + 14, groundY - 150);
+      ctx.lineTo(px, groundY - 178);
+      ctx.moveTo(px - 16, groundY - 162);
+      ctx.lineTo(px + 16, groundY - 162);
+      ctx.moveTo(px - 12, groundY - 146);
+      ctx.lineTo(px + 12, groundY - 146);
       ctx.stroke();
     }
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(-pad, groundY - 145);
-    ctx.quadraticCurveTo(poles[0] * 0.5, groundY - 130, poles[0], groundY - 150);
-    ctx.quadraticCurveTo((poles[0] + poles[1]) * 0.5, groundY - 125, poles[1], groundY - 150);
-    ctx.quadraticCurveTo((poles[1] + W) * 0.5, groundY - 132, W + pad, groundY - 145);
+    ctx.moveTo(-pad, groundY - 156);
+    ctx.quadraticCurveTo(poles[0] * 0.5, groundY - 138, poles[0], groundY - 162);
+    ctx.quadraticCurveTo((poles[0] + poles[1]) * 0.5, groundY - 132, poles[1], groundY - 162);
+    ctx.quadraticCurveTo((poles[1] + W) * 0.5, groundY - 140, W + pad, groundY - 156);
     ctx.stroke();
 
+    // Асфальтовая дорога Морио
     const roadGrad = ctx.createLinearGradient(0, groundY, 0, H + pad);
     roadGrad.addColorStop(0, '#334155');
     roadGrad.addColorStop(0.25, '#1e293b');
@@ -448,7 +653,7 @@ window.BACKGROUNDS = {
     ctx.setLineDash([]);
 
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(-pad, groundY);
     ctx.lineTo(W + pad, groundY);

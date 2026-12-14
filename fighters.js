@@ -64,7 +64,6 @@ window.FIGHTERS = {
     this.seg(ctx, hx, hy, kx, ky, wT, wS, col, '#140e1f', hl);
     this.seg(ctx, kx, ky, ax, ay, wS, wS * 0.8, col, '#140e1f', hl);
 
-    // Рельефная коленная чашечка (манга-штрих)
     ctx.save();
     ctx.translate(kx + Math.sin(tAng) * 2.2, ky + Math.cos(tAng) * 2.2);
     ctx.rotate(-tAng);
@@ -94,7 +93,6 @@ window.FIGHTERS = {
     ctx.roundRect(-wS * 0.5, -2, wS * 0.96 + 12, 11, [2, 7, 3, 2]);
     ctx.fill();
     ctx.stroke();
-    // Подошва и шнуровка/пряжка
     ctx.fillStyle = '#09070d';
     ctx.fillRect(-wS * 0.46, 6.4, wS * 0.92 + 11, 2.6);
     if (hl) {
@@ -115,7 +113,6 @@ window.FIGHTERS = {
     this.seg(ctx, sx, sy, ex, ey, wU, wF, sleeve, '#140e1f', 'rgba(255,255,255,0.26)');
     this.seg(ctx, ex, ey, wx, wy, wF, wF * 0.84, skin, '#140e1f', 'rgba(255,255,255,0.26)');
 
-    // Локтевой сустав
     ctx.fillStyle = 'rgba(20,14,31,0.45)';
     ctx.beginPath();
     ctx.arc(ex - Math.sin(uAng) * 1.5, ey - Math.cos(uAng) * 1.5, 1.8, 0, Math.PI * 2);
@@ -142,7 +139,6 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
-    // Костяшки пальцев
     ctx.strokeStyle = 'rgba(20,14,31,0.6)';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -154,7 +150,6 @@ window.FIGHTERS = {
   },
 
   drawArakiFace(ctx, rx, ry, skinColor, shadeColor) {
-    // Скуластое лицо в стиле Араки с точёным подбородком и линией челюсти
     const g = ctx.createLinearGradient(-rx, -ry, rx, ry);
     g.addColorStop(0, shadeColor);
     g.addColorStop(0.45, skinColor);
@@ -174,7 +169,6 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
-    // Фирменная манга-штриховка под скулой и на шее
     ctx.strokeStyle = 'rgba(72, 38, 22, 0.58)';
     ctx.lineWidth = 1.15;
     ctx.beginPath();
@@ -241,55 +235,99 @@ window.FIGHTERS = {
 
   drawJolyne(ctx, p) {
     if (p.unravel > 0) {
-      const t = Date.now() * 0.008;
+      const t = Date.now() * 0.011;
+      const mv = this.getMoveSpeed(p);
+      const walkSwing = mv.isMoving ? Math.sin(mv.walkPhase) * 7 : 0;
+      const breath = Math.sin(t * 0.8) * 1.5;
+
       ctx.save();
       ctx.translate(p.x, p.y);
-      if (p.onGround) this.drawShadow(ctx, 25);
+      if (p.onGround) this.drawShadow(ctx, 26);
+
+      // Светящаяся аура расщепления в нити
+      const aura = ctx.createRadialGradient(0, -72, 10, 0, -72, 74);
+      aura.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
+      aura.addColorStop(0.65, 'rgba(14, 165, 233, 0.12)');
+      aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, -72, 74, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Поднимающиеся частицы-ниточки вокруг тела
+      for (let i = 0; i < 8; i++) {
+        const py = -12 - ((t * 28 + i * 17) % 125);
+        const px = Math.sin(t * 1.4 + i * 2.1) * 26;
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(186, 230, 253, 0.85)' : 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.quadraticCurveTo(px + 5, py - 6, px - 3, py - 12);
+        ctx.stroke();
+      }
+
       ctx.scale(p.facing, 1);
 
-      const drawThreadCoil = (x1, y1, x2, y2, w1, w2, turns, phase) => {
+      // Двойная объемная спираль-нить для частей тела (внутренний стержень + внешняя лента)
+      const drawThreadLimb = (x1, y1, x2, y2, w1, w2, turns, phase) => {
         const dx = x2 - x1, dy = y2 - y1;
         const len = Math.hypot(dx, dy) || 1;
         const nx = -dy / len, ny = dx / len;
-        const steps = Math.max(12, Math.floor(turns * 10));
+        const steps = Math.max(16, Math.floor(turns * 12));
 
+        // Глубокая синяя подложка нити
         ctx.beginPath();
         for (let i = 0; i <= steps; i++) {
           const u = i / steps;
-          const r = (w1 * (1 - u) + w2 * u) * 0.48;
+          const r = (w1 * (1 - u) + w2 * u) * 0.5;
           const wave = Math.sin(u * turns * Math.PI * 2 + phase) * r;
           const px = x1 + dx * u + nx * wave;
           const py = y1 + dy * u + ny * wave;
           i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
         }
-        ctx.strokeStyle = '#0284c7';
-        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = '#0369a1';
+        ctx.lineWidth = 3.4;
         ctx.stroke();
 
+        // Основная неоново-голубая нить
         ctx.beginPath();
         for (let i = 0; i <= steps; i++) {
           const u = i / steps;
           const r = (w1 * (1 - u) + w2 * u) * 0.52;
-          const wave = Math.sin(u * turns * Math.PI * 2 + phase + 0.6) * r;
+          const wave = Math.sin(u * turns * Math.PI * 2 + phase + 0.5) * r;
           const px = x1 + dx * u + nx * wave;
           const py = y1 + dy * u + ny * wave;
           i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
         }
         ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.0;
+        ctx.lineWidth = 2.1;
         ctx.shadowColor = '#38bdf8';
         ctx.shadowBlur = 10;
+        ctx.stroke();
+
+        // Светлый блик по гребню спирали
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const r = (w1 * (1 - u) + w2 * u) * 0.44;
+          const wave = Math.sin(u * turns * Math.PI * 2 + phase + Math.PI) * r;
+          const px = x1 + dx * u + nx * wave;
+          const py = y1 + dy * u + ny * wave;
+          i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.25;
         ctx.stroke();
         ctx.shadowBlur = 0;
       };
 
-      const drawThreadBall = (cx, cy, r, rings, phase) => {
+      const drawThreadSphere = (cx, cy, r, rings, phase) => {
         for (let i = 0; i < rings; i++) {
           const a = phase + (i * Math.PI) / rings;
           ctx.beginPath();
-          ctx.ellipse(cx, cy, r, r * 0.55, a, 0, Math.PI * 2);
-          ctx.strokeStyle = i % 2 === 0 ? '#38bdf8' : '#7dd3fc';
-          ctx.lineWidth = 1.8;
+          ctx.ellipse(cx, cy, r, r * 0.52, a, 0, Math.PI * 2);
+          ctx.strokeStyle = i % 2 === 0 ? '#38bdf8' : '#bae6fd';
+          ctx.lineWidth = i % 2 === 0 ? 2.0 : 1.4;
           ctx.shadowColor = '#38bdf8';
           ctx.shadowBlur = 8;
           ctx.stroke();
@@ -297,31 +335,44 @@ window.FIGHTERS = {
         }
       };
 
-      drawThreadCoil(-5, -56, -9, -4, 13, 8, 6.5, t);
-      drawThreadCoil(5, -56, 10, -4, 13, 8, 6.5, -t * 1.1);
-      drawThreadCoil(-6, -101, -18, -72, 9, 6, 4.5, t * 1.2);
-      drawThreadCoil(0, -56, 0, -104, 24, 21, 7.5, -t * 0.9);
-      drawThreadCoil(0, -58, 0, -102, 18, 16, 5.5, t * 1.3 + 1.5);
-      drawThreadCoil(7, -101, 21, -76, 9, 6, 4.5, -t * 1.2);
-      drawThreadCoil(0, -104, 0, -113, 9, 8, 2.5, t);
-      drawThreadBall(0, -121, 10.5, 5, t * 0.7);
-      drawThreadBall(-8, -131, 4.8, 3, -t * 1.4);
-      drawThreadBall(8, -131, 4.8, 3, t * 1.4);
+      // Ноги в виде пружин из нитей (реагируют на шаг)
+      drawThreadLimb(-5, -56, -8 - walkSwing, -3, 13, 8.5, 6.5, t);
+      drawThreadLimb(5, -56, 9 + walkSwing, -3, 13, 8.5, 6.5, -t * 1.1);
 
-      ctx.strokeStyle = '#7dd3fc';
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < 4; i++) {
-        const yStart = -35 - i * 24;
+      // Задняя рука
+      drawThreadLimb(-7, -101 + breath, -19 - walkSwing * 0.5, -72 + breath, 9.5, 6.5, 4.5, t * 1.25);
+
+      // Рельефный торс (талия + плечи из переплетённых нитей)
+      drawThreadLimb(0, -56, 0, -82 + breath, 23, 18, 4.5, -t * 0.95);
+      drawThreadLimb(0, -82 + breath, 0, -105 + breath, 18, 26, 4.5, t * 1.15);
+
+      // Передняя рука
+      drawThreadLimb(7, -101 + breath, 22 + walkSwing * 0.5, -76 + breath, 9.5, 6.5, 4.5, -t * 1.25);
+
+      // Шея и голова Джолин с двумя фирменными пучками из клубков нитей
+      drawThreadLimb(0, -105 + breath, 0, -114 + breath, 9, 8, 2.5, t);
+      drawThreadSphere(0, -122 + breath, 11, 6, t * 0.75);
+      drawThreadSphere(-8, -132 + breath, 5.2, 4, -t * 1.5);
+      drawThreadSphere(8, -132 + breath, 5.2, 4, t * 1.5);
+
+      // Свободные развевающиеся ленты нитей с тела (эффект "Unraveling")
+      for (let i = 0; i < 6; i++) {
+        const yStart = -28 - i * 18 + breath;
         const dir = i % 2 === 0 ? 1 : -1;
+        const wave1 = Math.sin(t * 1.6 + i) * 8;
+        const wave2 = Math.cos(t * 1.9 - i) * 10;
+        ctx.strokeStyle = i % 2 === 0 ? '#7dd3fc' : '#38bdf8';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(dir * 8, yStart);
         ctx.bezierCurveTo(
-          dir * (22 + Math.sin(t + i) * 6), yStart - 10,
-          dir * (30 + Math.cos(t - i) * 8), yStart + 12,
-          dir * 42, yStart - 4 + Math.sin(t * 1.5 + i) * 8
+          dir * (22 + wave1), yStart - 12,
+          dir * (34 + wave2), yStart + 14,
+          dir * 48, yStart - 4 + wave1
         );
         ctx.stroke();
       }
+
       ctx.restore();
       return;
     }
@@ -349,20 +400,16 @@ window.FIGHTERS = {
     const bB = moving ? Math.max(0.18, -Math.sin(mv.walkPhase) * 0.5 + 0.32) : (p.onGround ? 0.14 : 0.65);
     const bF = moving ? Math.max(0.18, Math.sin(mv.walkPhase) * 0.5 + 0.32) : (p.onGround ? 0.18 : 0.45);
 
-    // Ноги (с паутинным узором на штанах)
     this.drawLeg(ctx, -4, -55, moving ? -walk : -0.18, bB, 26, 26, 12.2, 10, '#193528', '#102118', '#d9ed92', 'rgba(217,237,146,0.38)');
     this.drawLeg(ctx, 4, -55, isKick ? 1.58 * kP : (moving ? walk : 0.22), isKick ? 0.12 * (1 - kP) : bF, 26, 27, 12.8, 10.5, '#2d5a44', '#1b4332', '#d9ed92', 'rgba(217,237,146,0.52)');
 
-    // Верхняя часть корпуса с живым наклоном
     ctx.save();
     ctx.translate(0, -56);
     ctx.rotate(lean);
     ctx.translate(0, 56);
 
-    // Задняя рука
     this.drawArm(ctx, -6, -101, moving ? -walk * 0.55 - 0.15 : -0.18 + breath * 0.04, 1.3, 18.5, 18, 8.8, 7.8, '#e8b68e', '#f2c6a0', '#2d5a44');
 
-    // Атлетичная талия и рельефный пресс
     const sg = ctx.createLinearGradient(-10, -83, 10, -56);
     sg.addColorStop(0, '#dba074');
     sg.addColorStop(0.5, '#f2c6a0');
@@ -381,7 +428,6 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
-    // Линии пресса и талии
     ctx.strokeStyle = 'rgba(120,72,44,0.55)';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -390,7 +436,6 @@ window.FIGHTERS = {
     ctx.moveTo(-3.2, -68); ctx.quadraticCurveTo(1.5, -66.5, 6.2, -68);
     ctx.stroke();
 
-    // Анатомические бедра-шорты с паутиной и золотой пряжкой
     const hipPath = () => {
       ctx.beginPath();
       ctx.moveTo(-12.5, -60);
@@ -409,7 +454,6 @@ window.FIGHTERS = {
     ctx.stroke();
     this.drawGrid(ctx, hipPath, 'rgba(217,237,146,0.52)');
 
-    // Золотая пряжка пояса
     ctx.fillStyle = '#ffbe0b';
     ctx.strokeStyle = '#7209b7';
     ctx.lineWidth = 1.4;
@@ -418,7 +462,6 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
-    // V-образный атлетичный топ Джолин с паутиной
     const topPath = () => {
       ctx.beginPath();
       ctx.moveTo(-14.5, -105);
@@ -439,7 +482,6 @@ window.FIGHTERS = {
     ctx.stroke();
     this.drawGrid(ctx, topPath, 'rgba(217,237,146,0.55)');
 
-    // Лямки топа
     ctx.strokeStyle = '#d9ed92';
     ctx.lineWidth = 2.3;
     ctx.beginPath();
@@ -447,7 +489,6 @@ window.FIGHTERS = {
     ctx.moveTo(9.5, -105); ctx.lineTo(8, -112);
     ctx.stroke();
 
-    // Детализированная эмблема бабочки на груди
     ctx.fillStyle = '#9b5de5';
     ctx.strokeStyle = '#140e1f';
     ctx.lineWidth = 1;
@@ -461,7 +502,6 @@ window.FIGHTERS = {
     ctx.arc(4.5, -93, 2.3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Шея с тенью и скуластая голова Араки
     ctx.fillStyle = '#dba074';
     ctx.strokeStyle = '#140e1f';
     ctx.lineWidth = 1.4;
@@ -472,7 +512,6 @@ window.FIGHTERS = {
     ctx.translate(0, -120);
     this.drawArakiFace(ctx, 13, 13.5, '#f2c6a0', '#e0ac82');
 
-    // Два фирменных пучка с объемными витками
     ctx.fillStyle = '#1b4332';
     ctx.strokeStyle = '#140e1f';
     ctx.lineWidth = 1.65;
@@ -489,7 +528,6 @@ window.FIGHTERS = {
     ctx.arc(6.8, -13.5, 5.2, 0.2, Math.PI * 1.7);
     ctx.stroke();
 
-    // Салатовая повязка и остроугольная челка
     ctx.fillStyle = '#d9ed92';
     ctx.strokeStyle = '#140e1f';
     ctx.lineWidth = 1.45;
@@ -507,7 +545,6 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
-    // Развевающаяся коса за спиной
     const braidSway = moving ? Math.sin(mv.walkPhase * 1.5) * 4 : Math.sin(Date.now() * 0.004) * 2;
     ctx.fillStyle = '#1b4332';
     ctx.beginPath();
@@ -519,7 +556,6 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
-    // Выразительный глаз JoJo с бликом и густой бровью
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(4.2, -2.2, 6, 3.6);
     ctx.fillStyle = '#00bbf9';
@@ -533,14 +569,12 @@ window.FIGHTERS = {
     ctx.lineTo(11, -3.5);
     ctx.stroke();
 
-    // Зеленые губы Джолин
     ctx.fillStyle = '#2d6a4f';
     ctx.beginPath();
     ctx.ellipse(7.5, 6.8, 3.2, 1.6, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Передняя рука
     if (p.blocking) {
       this.drawArm(ctx, 6, -101, 0.25, 1.85, 18.5, 18, 9.2, 8, '#f2c6a0', '#f2c6a0', '#2d5a44');
       ctx.strokeStyle = '#38bdf8';
@@ -549,6 +583,10 @@ window.FIGHTERS = {
       ctx.lineWidth = 2.6;
       ctx.strokeRect(8, -114, 12, 36);
       ctx.shadowBlur = 0;
+    } else if (p.oraTimer > 0) {
+      // Боевая стойка с вытянутой нитью во время ульты ORA ORA RUSH
+      const weave = Math.sin(Date.now() * 0.025) * 0.14;
+      this.drawArm(ctx, 6, -101, 1.25 + weave, 0.35, 19, 18.5, 9.4, 8.2, '#f2c6a0', '#f2c6a0', '#38bdf8');
     } else if (isPunch) {
       this.drawArm(ctx, 6, -100, -0.25 + 1.8 * pP, 1.35 * (1 - pP) + 0.1, 21.5, 21, 9.6, 8.6, '#f2c6a0', '#f2c6a0', '#38bdf8', true);
     } else {
@@ -563,7 +601,7 @@ window.FIGHTERS = {
       ctx.strokeRect(14, -86, 16, 11);
     }
 
-    ctx.restore(); // конец наклона корпуса
+    ctx.restore();
     ctx.restore();
   },
 
@@ -575,7 +613,6 @@ window.FIGHTERS = {
     ctx.translate(p.x + p.facing * 46, p.y - 10 + hover);
     ctx.scale(p.facing, 1);
 
-    // Энергетическая аура синих нитей
     const aura = ctx.createRadialGradient(0, -76, 12, 0, -76, 76);
     aura.addColorStop(0, 'rgba(56,189,248,0.38)');
     aura.addColorStop(0.6, 'rgba(0,180,216,0.16)');
@@ -601,7 +638,6 @@ window.FIGHTERS = {
       this.drawArm(ctx, -7, -100, -0.12, 1.3, 19.5, 19.5, 9.6, 8.6, '#0096c7', '#48cae4', '#343a40');
     }
 
-    // Мощный V-образный мускулистый торс Stone Free
     const sg = ctx.createLinearGradient(-17, -105, 17, -52);
     sg.addColorStop(0, '#90e0ef');
     sg.addColorStop(0.45, '#00b4d8');
@@ -618,7 +654,6 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
-    // Рельеф грудных мышц и пресса стенда
     ctx.strokeStyle = '#023e8a';
     ctx.lineWidth = 1.45;
     ctx.beginPath();
@@ -631,7 +666,6 @@ window.FIGHTERS = {
     ctx.moveTo(-7, -61); ctx.lineTo(7, -61);
     ctx.stroke();
 
-    // Наплечники с золотыми заклепками
     ctx.fillStyle = '#343a40';
     ctx.strokeStyle = '#023e8a';
     ctx.lineWidth = 1.6;
@@ -646,12 +680,10 @@ window.FIGHTERS = {
     ctx.arc(15, -99, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Скуластая голова Stone Free со шлемом и салатовыми очками
     ctx.save();
     ctx.translate(0, -119);
     this.drawArakiFace(ctx, 13, 13.2, '#48cae4', '#0096c7');
 
-    // Шлем-гребень
     ctx.fillStyle = '#343a40';
     ctx.strokeStyle = '#023e8a';
     ctx.lineWidth = 1.5;
@@ -664,7 +696,6 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
-    // Фирменные салатовые очки Stone Free с бликом
     ctx.fillStyle = '#80ed99';
     ctx.strokeStyle = '#1b4332';
     ctx.lineWidth = 1.55;
