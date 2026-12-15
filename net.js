@@ -436,6 +436,11 @@ window.NET = {
       cmoonFlying: !!f.cmoonFlying,
       mihTime: +(f.mihTime || 0).toFixed(1),
       mihAwakenTimer: +(f.mihAwakenTimer || 0).toFixed(2),
+      dioHighForm: !!f.dioHighForm,
+      dioOffscreen: !!f.dioOffscreen,
+      roadRollerTrapped: +(f.roadRollerTrapped || 0).toFixed(2),
+      roadRollerClicks: f.roadRollerClicks || 0,
+      roadRollerReq: f.roadRollerReq || 25,
       stand: {
         active: !!s.active,
         mode: s.mode || 0,
@@ -516,6 +521,11 @@ window.NET = {
     target.cmoonFlying = src.cmoonFlying;
     target.mihTime = src.mihTime;
     target.mihAwakenTimer = src.mihAwakenTimer;
+    target.dioHighForm = !!src.dioHighForm;
+    target.dioOffscreen = !!src.dioOffscreen;
+    target.roadRollerTrapped = src.roadRollerTrapped || 0;
+    target.roadRollerClicks = src.roadRollerClicks || 0;
+    target.roadRollerReq = src.roadRollerReq || 25;
 
     if (target.stand && src.stand) {
       const ts = target.stand;

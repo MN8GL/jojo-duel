@@ -29,6 +29,124 @@ window.FIGHTERS = {
     return { isMoving: moving, walkPhase: p._wc };
   },
 
+  smoothstep(t) {
+    const x = Math.max(0, Math.min(1, t));
+    return x * x * (3 - 2 * x);
+  },
+
+  // Универсальная 3-фазная кривая для плавных анимаций способностей (подготовка -> активная фаза -> возврат)
+  animPhase(timer, dur) {
+    const d = Math.max(0.05, dur || 0.25);
+    const p = Math.max(0, Math.min(1, 1 - (timer || 0) / d));
+    const prep = p < 0.25 ? this.smoothstep(p / 0.25) : 1;
+    const active = p < 0.20 ? 0 : (p < 0.72 ? this.smoothstep((p - 0.20) / 0.22) : Math.max(0, 1 - this.smoothstep((p - 0.72) / 0.28)));
+    const swing = Math.sin(this.smoothstep(p) * Math.PI);
+    return { p, prep, active, swing };
+  },
+
+  // Единая физическая система вторичной подвижности (волосы, плащи, одежда, аксессуары, плавное следование стенда)
+  updateSecondaryMotion(p, targetLean = 0) {
+    const now = performance.now();
+    if (!p._dyn) {
+      p._dyn = {
+        lt: now,
+        prevX: p.x,
+        prevY: p.y,
+        prevVx: 0,
+        prevFacing: p.facing || 1,
+        wasOnGround: Boolean(p.onGround),
+        lean: targetLean,
+        dragX: 0,
+        dragXV: 0,
+        dragY: 0,
+        dragYV: 0,
+        accSway: 0,
+        accSwayV: 0,
+        landSquash: 0,
+        standX: p.x + (p.facing || 1) * 46,
+        standY: p.y - 10,
+        standLean: 0
+      };
+    }
+    const d = p._dyn;
+    const rawDt = (now - d.lt) / 1000;
+    const dt = rawDt > 0.0005 ? Math.min(0.05, rawDt) : (1 / 60);
+    d.lt = now;
+
+    // Реальная скорость перемещения (работает одинаково для игрока, бота и сети)
+    const obsVx = rawDt > 0.002 ? (p.x - d.prevX) / dt : (p.vx || 0);
+    const obsVy = rawDt > 0.002 ? (p.y - d.prevY) / dt : (p.vy || 0);
+    const effVx = Math.abs(p.vx || 0) > 5 ? (p.vx || 0) : obsVx;
+    const effVy = Math.abs(p.vy || 0) > 5 ? (p.vy || 0) : obsVy;
+    const accelX = Math.max(-2400, Math.min(2400, (effVx - d.prevVx) / Math.max(0.016, dt)));
+
+    const facing = p.facing || 1;
+    const turnImpulse = (facing !== d.prevFacing) ? -10 : 0;
+    const justLanded = !d.wasOnGround && Boolean(p.onGround);
+
+    d.prevX = p.x;
+    d.prevY = p.y;
+    d.prevVx = effVx;
+    d.prevFacing = facing;
+    d.wasOnGround = Boolean(p.onGround);
+
+    // Плавный переход наклона корпуса (убирает резкие скачки между стойкой/ходьбой/прыжком/ударами)
+    d.lean += (targetLean - d.lean) * Math.min(1, dt * 15);
+
+    // Горизонтальная инерция (положительное значение = отклонение назад за спину в локальных координатах)
+    const localForwardSpeed = effVx * facing;
+    const localAccel = accelX * facing;
+    const targetDragX = Math.max(-14, Math.min(22, localForwardSpeed * 0.042 + localAccel * 0.0045));
+    d.dragXV += ((targetDragX - d.dragX) * 58 - d.dragXV * 9.5 + turnImpulse * 14) * dt;
+    d.dragX = Math.max(-16, Math.min(24, d.dragX + d.dragXV * dt));
+
+    // Вертикальная инерция (взлёт -> тянется вниз; падение -> приподнимается вверх; приземление -> импульс)
+    const targetDragY = p.onGround ? 0 : Math.max(-13, Math.min(13, -effVy * 0.018));
+    if (justLanded) {
+      d.dragYV += 85;
+      d.landSquash = 0.11;
+    }
+    d.dragYV += ((targetDragY - d.dragY) * 64 - d.dragYV * 10.2) * dt;
+    d.dragY = Math.max(-14, Math.min(14, d.dragY + d.dragYV * dt));
+
+    // Лёгкая физика аксессуаров (галстук, крест, ленты пояса) — затухает в покое
+    const targetAcc = Math.max(-6, Math.min(6, localForwardSpeed * 0.014 + localAccel * 0.002));
+    d.accSwayV += ((targetAcc - d.accSway) * 50 - d.accSwayV * 8.5 + (justLanded ? 22 : 0)) * dt;
+    d.accSway = Math.max(-7, Math.min(7, d.accSway + d.accSwayV * dt));
+
+    // Амортизация приземления
+    if (d.landSquash > 0.001) {
+      d.landSquash = Math.max(0, d.landSquash - dt * 0.55);
+    } else {
+      d.landSquash = 0;
+    }
+
+    // При полном покое обнуляем микрошум, чтобы элементы естественно останавливались
+    if (Math.abs(effVx) < 3 && Math.abs(effVy) < 3 && p.onGround) {
+      if (Math.abs(d.dragX) < 0.08 && Math.abs(d.dragXV) < 0.4) { d.dragX = 0; d.dragXV = 0; }
+      if (Math.abs(d.dragY) < 0.08 && Math.abs(d.dragYV) < 0.4) { d.dragY = 0; d.dragYV = 0; }
+      if (Math.abs(d.accSway) < 0.05 && Math.abs(d.accSwayV) < 0.3) { d.accSway = 0; d.accSwayV = 0; }
+    }
+
+    return d;
+  },
+
+  updateStandFollow(p, desiredX, desiredY, desiredLean = 0, rate = 13) {
+    const d = p._dyn || this.updateSecondaryMotion(p, 0);
+    const dt = 1 / 60;
+    const dist = Math.hypot(desiredX - d.standX, desiredY - d.standY);
+    if (dist > 460) {
+      d.standX = desiredX;
+      d.standY = desiredY;
+    } else {
+      const k = Math.min(1, dt * rate);
+      d.standX += (desiredX - d.standX) * k;
+      d.standY += (desiredY - d.standY) * k;
+    }
+    d.standLean += (desiredLean - d.standLean) * Math.min(1, dt * 12);
+    return d;
+  },
+
   seg(ctx, x1, y1, x2, y2, w1, w2, fill, stroke = '#140e1f', hl = null) {
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
     if (len < 0.5) return;
@@ -182,15 +300,18 @@ window.FIGHTERS = {
   },
 
   drawShadow(ctx, rx = 28) {
-    ctx.save();
-    const g = ctx.createRadialGradient(0, 2, 2, 0, 2, rx);
-    g.addColorStop(0, 'rgba(0,0,0,0.52)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
+    if (!this._shadowGrads) this._shadowGrads = {};
+    let g = this._shadowGrads[rx];
+    if (!g) {
+      g = ctx.createRadialGradient(0, 2, 2, 0, 2, rx);
+      g.addColorStop(0, 'rgba(0,0,0,0.52)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      this._shadowGrads[rx] = g;
+    }
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.ellipse(0, 2, rx, 7, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   },
 
   drawGrid(ctx, pathFn, col) {
@@ -234,30 +355,34 @@ window.FIGHTERS = {
   },
 
   drawJolyne(ctx, p) {
-    if (p.unravel > 0) {
+    const unravelVal = p.unravel || 0;
+    // Плавный вход/выход расщепления в нити (вместо резкой мгновенной подмены модели)
+    const unravelBlend = unravelVal > 0
+      ? Math.min(1, Math.min(unravelVal / 0.28, (2.2 - unravelVal) / 0.22 + 0.15))
+      : 0;
+
+    if (unravelVal > 0.02) {
       const t = Date.now() * 0.011;
       const mv = this.getMoveSpeed(p);
+      const dynU = this.updateSecondaryMotion(p, mv.isMoving ? 0.10 : 0.02);
       const walkSwing = mv.isMoving ? Math.sin(mv.walkPhase) * 7 : 0;
       const breath = Math.sin(t * 0.8) * 1.5;
 
       ctx.save();
+      ctx.globalAlpha = Math.max(0.25, Math.min(1, unravelBlend));
       ctx.translate(p.x, p.y);
       if (p.onGround) this.drawShadow(ctx, 26);
 
-      // Светящаяся аура расщепления в нити
-      const aura = ctx.createRadialGradient(0, -72, 10, 0, -72, 74);
-      aura.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
-      aura.addColorStop(0.65, 'rgba(14, 165, 233, 0.12)');
-      aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(0, -72, 74, 0, Math.PI * 2);
-      ctx.fill();
+      // Оптимизированная аура расщепления в нити
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.beginPath(); ctx.arc(0, -72, 70, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.12)';
+      ctx.beginPath(); ctx.arc(0, -72, 46, 0, Math.PI * 2); ctx.fill();
 
       // Поднимающиеся частицы-ниточки вокруг тела
-      for (let i = 0; i < 8; i++) {
-        const py = -12 - ((t * 28 + i * 17) % 125);
-        const px = Math.sin(t * 1.4 + i * 2.1) * 26;
+      for (let i = 0; i < 6; i++) {
+        const py = -12 - ((t * 28 + i * 21) % 125);
+        const px = Math.sin(t * 1.4 + i * 2.1) * 24 - dynU.dragX * 0.4 * (p.facing || 1);
         ctx.strokeStyle = i % 2 === 0 ? 'rgba(186, 230, 253, 0.85)' : 'rgba(56, 189, 248, 0.75)';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
@@ -268,14 +393,13 @@ window.FIGHTERS = {
 
       ctx.scale(p.facing, 1);
 
-      // Двойная объемная спираль-нить для частей тела (внутренний стержень + внешняя лента)
+      // Двойная объемная спираль-нить для частей тела
       const drawThreadLimb = (x1, y1, x2, y2, w1, w2, turns, phase) => {
         const dx = x2 - x1, dy = y2 - y1;
         const len = Math.hypot(dx, dy) || 1;
         const nx = -dy / len, ny = dx / len;
-        const steps = Math.max(16, Math.floor(turns * 12));
+        const steps = Math.max(14, Math.floor(turns * 10));
 
-        // Глубокая синяя подложка нити
         ctx.beginPath();
         for (let i = 0; i <= steps; i++) {
           const u = i / steps;
@@ -289,7 +413,6 @@ window.FIGHTERS = {
         ctx.lineWidth = 3.4;
         ctx.stroke();
 
-        // Основная неоново-голубая нить
         ctx.beginPath();
         for (let i = 0; i <= steps; i++) {
           const u = i / steps;
@@ -301,11 +424,8 @@ window.FIGHTERS = {
         }
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 2.1;
-        ctx.shadowColor = '#38bdf8';
-        ctx.shadowBlur = 10;
         ctx.stroke();
 
-        // Светлый блик по гребню спирали
         ctx.beginPath();
         for (let i = 0; i <= steps; i++) {
           const u = i / steps;
@@ -318,7 +438,6 @@ window.FIGHTERS = {
         ctx.strokeStyle = '#e0f2fe';
         ctx.lineWidth = 1.25;
         ctx.stroke();
-        ctx.shadowBlur = 0;
       };
 
       const drawThreadSphere = (cx, cy, r, rings, phase) => {
@@ -328,77 +447,92 @@ window.FIGHTERS = {
           ctx.ellipse(cx, cy, r, r * 0.52, a, 0, Math.PI * 2);
           ctx.strokeStyle = i % 2 === 0 ? '#38bdf8' : '#bae6fd';
           ctx.lineWidth = i % 2 === 0 ? 2.0 : 1.4;
-          ctx.shadowColor = '#38bdf8';
-          ctx.shadowBlur = 8;
           ctx.stroke();
-          ctx.shadowBlur = 0;
         }
       };
 
-      // Ноги в виде пружин из нитей (реагируют на шаг)
       drawThreadLimb(-5, -56, -8 - walkSwing, -3, 13, 8.5, 6.5, t);
       drawThreadLimb(5, -56, 9 + walkSwing, -3, 13, 8.5, 6.5, -t * 1.1);
-
-      // Задняя рука
       drawThreadLimb(-7, -101 + breath, -19 - walkSwing * 0.5, -72 + breath, 9.5, 6.5, 4.5, t * 1.25);
-
-      // Рельефный торс (талия + плечи из переплетённых нитей)
       drawThreadLimb(0, -56, 0, -82 + breath, 23, 18, 4.5, -t * 0.95);
       drawThreadLimb(0, -82 + breath, 0, -105 + breath, 18, 26, 4.5, t * 1.15);
-
-      // Передняя рука
       drawThreadLimb(7, -101 + breath, 22 + walkSwing * 0.5, -76 + breath, 9.5, 6.5, 4.5, -t * 1.25);
-
-      // Шея и голова Джолин с двумя фирменными пучками из клубков нитей
       drawThreadLimb(0, -105 + breath, 0, -114 + breath, 9, 8, 2.5, t);
       drawThreadSphere(0, -122 + breath, 11, 6, t * 0.75);
       drawThreadSphere(-8, -132 + breath, 5.2, 4, -t * 1.5);
       drawThreadSphere(8, -132 + breath, 5.2, 4, t * 1.5);
 
-      // Свободные развевающиеся ленты нитей с тела (эффект "Unraveling")
+      // Свободные ленты нитей реагируют на инерцию движения
       for (let i = 0; i < 6; i++) {
         const yStart = -28 - i * 18 + breath;
         const dir = i % 2 === 0 ? 1 : -1;
-        const wave1 = Math.sin(t * 1.6 + i) * 8;
-        const wave2 = Math.cos(t * 1.9 - i) * 10;
+        const wave1 = Math.sin(t * 1.6 + i) * 6;
+        const drag = -dynU.dragX * 0.85;
         ctx.strokeStyle = i % 2 === 0 ? '#7dd3fc' : '#38bdf8';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(dir * 8, yStart);
         ctx.bezierCurveTo(
-          dir * (22 + wave1), yStart - 12,
-          dir * (34 + wave2), yStart + 14,
-          dir * 48, yStart - 4 + wave1
+          dir * 20 + drag * 0.5, yStart - 10 + wave1,
+          dir * 32 + drag, yStart + 10 + dynU.dragY * 0.6,
+          dir * 42 + drag * 1.2, yStart - 3 + wave1
         );
         ctx.stroke();
       }
 
       ctx.restore();
-      return;
+      if (unravelBlend > 0.85) return;
     }
 
     const mv = this.getMoveSpeed(p);
     const moving = mv.isMoving && p.anim !== 'kick';
     const walk = moving ? Math.sin(mv.walkPhase) * 0.56 : 0;
     const breath = Math.sin(Date.now() * 0.005);
-    const bob = moving ? Math.abs(Math.cos(mv.walkPhase)) * 3.2 : breath * 1.3;
-    const lean = moving ? 0.09 : (p.anim === 'punch' ? 0.12 : (p.anim === 'kick' ? -0.14 : 0.02));
+    const pk = p.pickup;
+    const pkP = pk ? Math.min(1, pk.elapsed / Math.max(0.05, pk.duration)) : 0;
+    const isStringPull = Boolean(pk && pk.mode === 'string');
+    const isHandLift = Boolean(pk && pk.mode === 'hand');
+    const isThrow = p.anim === 'throw';
+    const isChokeCast = p.anim === 'chokeCast' && (p.animTimer || 0) > 0;
+    const isOra = (p.oraTimer || 0) > 0;
+    const tP = isThrow ? this.animPhase(p.animTimer, p.animDur).swing : 0;
+    const cP = isChokeCast ? this.animPhase(p.animTimer, p.animDur) : null;
+
+    let targetLean = moving ? 0.11 : (p.anim === 'punch' ? 0.13 : (p.anim === 'kick' ? -0.16 : 0.02 + breath * 0.015));
+    if (!p.onGround) targetLean = (p.vy || 0) < 0 ? -0.09 : 0.11;
+    if (isStringPull) {
+      if (pkP < 0.35) targetLean = 0.04 + (pkP / 0.35) * 0.14;
+      else if (pkP < 0.90) targetLean = 0.16 - Math.sin(((pkP - 0.35) / 0.55) * Math.PI) * 0.30;
+      else targetLean = 0.03 * (1 - (pkP - 0.90) / 0.10);
+    } else if (isHandLift) {
+      targetLean = pkP < 0.35 ? 0.34 : (0.34 * (1 - Math.min(1, (pkP - 0.35) / 0.55)));
+    } else if (isChokeCast) {
+      targetLean = -0.12 * (1 - cP.active) + 0.22 * cP.active;
+    } else if (isOra) {
+      const oraPrep = p.oraTimer > 2.15;
+      targetLean = oraPrep ? 0.20 : (-0.08 + Math.sin(Date.now() * 0.018) * 0.04);
+    } else if (isThrow) {
+      targetLean = 0.16 * tP;
+    }
+
+    const dyn = this.updateSecondaryMotion(p, targetLean);
+    const lean = dyn.lean;
+    const bob = moving ? Math.abs(Math.cos(mv.walkPhase)) * 3.2 : (breath * 1.3 - dyn.landSquash * 45);
 
     ctx.save();
     ctx.translate(p.x, p.y);
     if (p.onGround) this.drawShadow(ctx, 28);
+    if (dyn.landSquash > 0.002) {
+      ctx.scale(1 + dyn.landSquash * 0.45, 1 - dyn.landSquash * 0.55);
+    }
     ctx.translate(0, -bob);
     ctx.scale(p.facing, 1);
-    if (p.flash > 0) {
-      ctx.shadowColor = '#ff4d6d';
-      ctx.shadowBlur = 16;
-    }
 
     const isKick = p.anim === 'kick', isPunch = p.anim === 'punch';
-    const kP = isKick ? Math.sin((1 - p.animTimer / p.animDur) * Math.PI) : 0;
-    const pP = isPunch ? Math.sin((1 - p.animTimer / p.animDur) * Math.PI) : 0;
-    const bB = moving ? Math.max(0.18, -Math.sin(mv.walkPhase) * 0.5 + 0.32) : (p.onGround ? 0.14 : 0.65);
-    const bF = moving ? Math.max(0.18, Math.sin(mv.walkPhase) * 0.5 + 0.32) : (p.onGround ? 0.18 : 0.45);
+    const kP = isKick ? this.animPhase(p.animTimer, p.animDur).swing : 0;
+    const pP = isPunch ? this.animPhase(p.animTimer, p.animDur).swing : 0;
+    const bB = moving ? Math.max(0.18, -Math.sin(mv.walkPhase) * 0.5 + 0.32) : (p.onGround ? (0.14 + dyn.landSquash * 2.2) : 0.65);
+    const bF = moving ? Math.max(0.18, Math.sin(mv.walkPhase) * 0.5 + 0.32) : (p.onGround ? (0.18 + dyn.landSquash * 2.2) : 0.45);
 
     this.drawLeg(ctx, -4, -55, moving ? -walk : -0.18, bB, 26, 26, 12.2, 10, '#193528', '#102118', '#d9ed92', 'rgba(217,237,146,0.38)');
     this.drawLeg(ctx, 4, -55, isKick ? 1.58 * kP : (moving ? walk : 0.22), isKick ? 0.12 * (1 - kP) : bF, 26, 27, 12.8, 10.5, '#2d5a44', '#1b4332', '#d9ed92', 'rgba(217,237,146,0.52)');
@@ -408,7 +542,43 @@ window.FIGHTERS = {
     ctx.rotate(lean);
     ctx.translate(0, 56);
 
-    this.drawArm(ctx, -6, -101, moving ? -walk * 0.55 - 0.15 : -0.18 + breath * 0.04, 1.3, 18.5, 18, 8.8, 7.8, '#e8b68e', '#f2c6a0', '#2d5a44');
+    // Свисающие декоративные ленты-завязки на поясе Джолин (динамическая инерция движения/прыжка!)
+    const ribbonLagX = -dyn.dragX * 0.72;
+    const ribbonLagY = dyn.dragY * 0.55;
+    ctx.save();
+    ctx.strokeStyle = '#140e1f';
+    ctx.lineWidth = 1.2;
+    ctx.fillStyle = '#2d5a44';
+    ctx.beginPath();
+    ctx.moveTo(-10, -52);
+    ctx.quadraticCurveTo(-14 + ribbonLagX * 0.6, -38 + ribbonLagY * 0.5, -13 + ribbonLagX, -25 + ribbonLagY);
+    ctx.lineTo(-8 + ribbonLagX * 0.85, -27 + ribbonLagY);
+    ctx.quadraticCurveTo(-9 + ribbonLagX * 0.45, -39 + ribbonLagY * 0.4, -6, -52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d9ed92';
+    ctx.beginPath();
+    ctx.moveTo(-8, -51);
+    ctx.quadraticCurveTo(-11 + ribbonLagX * 0.5, -39 + ribbonLagY * 0.5, -10 + ribbonLagX * 0.9, -29 + ribbonLagY);
+    ctx.lineTo(-7 + ribbonLagX * 0.8, -30 + ribbonLagY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    if (isStringPull) {
+      const braceAng = pkP < 0.35 ? -0.35 : (-0.52 - Math.sin(Math.min(1, (pkP - 0.35) / 0.55) * Math.PI) * 0.25);
+      this.drawArm(ctx, -6, -101, braceAng, 1.15, 18.5, 18, 8.8, 7.8, '#e8b68e', '#f2c6a0', '#38bdf8');
+    } else if (isChokeCast) {
+      this.drawArm(ctx, -6, -101, -0.35 + 1.45 * cP.active, 1.1 - 0.65 * cP.active, 18.5, 18, 8.8, 7.8, '#e8b68e', '#f2c6a0', '#38bdf8');
+    } else if (isOra && p.oraTimer > 2.15) {
+      this.drawArm(ctx, -6, -101, 1.05, 0.35, 19, 18.5, 8.8, 7.8, '#e8b68e', '#f2c6a0', '#38bdf8');
+    } else if (isHandLift) {
+      const liftAng = pkP < 0.32 ? 0.45 : (0.45 + Math.min(1, (pkP - 0.32) / 0.56) * 0.55);
+      this.drawArm(ctx, -6, -101, liftAng, 0.55, 18.5, 18, 8.8, 7.8, '#e8b68e', '#f2c6a0', '#2d5a44');
+    } else {
+      this.drawArm(ctx, -6, -101, moving ? -walk * 0.55 - 0.15 : -0.18 + breath * 0.04, 1.3, 18.5, 18, 8.8, 7.8, '#e8b68e', '#f2c6a0', '#2d5a44');
+    }
 
     const sg = ctx.createLinearGradient(-10, -83, 10, -56);
     sg.addColorStop(0, '#dba074');
@@ -454,11 +624,12 @@ window.FIGHTERS = {
     ctx.stroke();
     this.drawGrid(ctx, hipPath, 'rgba(217,237,146,0.52)');
 
+    // Золотая пряжка пояса со слабой реакцией на движение
     ctx.fillStyle = '#ffbe0b';
     ctx.strokeStyle = '#7209b7';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.roundRect(3, -58, 9, 8.5, 2);
+    ctx.roundRect(3 - dyn.accSway * 0.15, -58, 9, 8.5, 2);
     ctx.fill();
     ctx.stroke();
 
@@ -489,6 +660,7 @@ window.FIGHTERS = {
     ctx.moveTo(9.5, -105); ctx.lineTo(8, -112);
     ctx.stroke();
 
+    // Объёмная бабочка-эмблема на груди Джолин
     ctx.fillStyle = '#9b5de5';
     ctx.strokeStyle = '#140e1f';
     ctx.lineWidth = 1;
@@ -512,20 +684,23 @@ window.FIGHTERS = {
     ctx.translate(0, -120);
     this.drawArakiFace(ctx, 13, 13.5, '#f2c6a0', '#e0ac82');
 
+    // Два фирменных пучка Джолин (слегка пружинят при прыжке/приземлении)
+    const bunY = -13.5 + dyn.dragY * 0.14;
+    const bunXOff = -dyn.dragX * 0.08;
     ctx.fillStyle = '#1b4332';
     ctx.strokeStyle = '#140e1f';
     ctx.lineWidth = 1.65;
     ctx.beginPath();
-    ctx.arc(-6.8, -13.5, 7.8, 0, Math.PI * 2);
-    ctx.arc(6.8, -13.5, 7.8, 0, Math.PI * 2);
+    ctx.arc(-6.8 + bunXOff, bunY, 7.8, 0, Math.PI * 2);
+    ctx.arc(6.8 + bunXOff, bunY, 7.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.strokeStyle = '#d9ed92';
     ctx.lineWidth = 1.7;
     ctx.beginPath();
-    ctx.arc(-6.8, -13.5, 5.2, 0.2, Math.PI * 1.7);
-    ctx.arc(6.8, -13.5, 5.2, 0.2, Math.PI * 1.7);
+    ctx.arc(-6.8 + bunXOff, bunY, 5.2, 0.2, Math.PI * 1.7);
+    ctx.arc(6.8 + bunXOff, bunY, 5.2, 0.2, Math.PI * 1.7);
     ctx.stroke();
 
     ctx.fillStyle = '#d9ed92';
@@ -536,25 +711,36 @@ window.FIGHTERS = {
     ctx.fill();
     ctx.stroke();
 
+    // Подвижная салатовая чёлка (реагирует на скорость, торможение и прыжки)
+    const bangLagX = -dyn.dragX * 0.22;
+    const bangLagY = dyn.dragY * 0.20;
     ctx.beginPath();
     ctx.moveTo(-2, -5.5);
-    ctx.lineTo(14.5, -2.5);
-    ctx.lineTo(8, 8.5);
-    ctx.lineTo(4, 1);
+    ctx.lineTo(14.5 + bangLagX * 0.5, -2.5 + bangLagY * 0.5);
+    ctx.lineTo(8 + bangLagX, 8.5 + bangLagY);
+    ctx.lineTo(4 + bangLagX * 0.4, 1 + bangLagY * 0.3);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    const braidSway = moving ? Math.sin(mv.walkPhase * 1.5) * 4 : Math.sin(Date.now() * 0.004) * 2;
+    // Подвижная задняя коса Джолин с инерцией (разгон/торможение/прыжок/приземление, затухает в покое)
+    const braidLagX = -dyn.dragX * 0.85;
+    const braidLagY = dyn.dragY * 0.65;
     ctx.fillStyle = '#1b4332';
     ctx.beginPath();
     ctx.moveTo(-11.5, -4);
-    ctx.quadraticCurveTo(-15 + braidSway, 12, -13 + braidSway * 1.4, 24);
-    ctx.lineTo(-7 + braidSway * 1.2, 22);
-    ctx.quadraticCurveTo(-9, 10, -8, -4);
+    ctx.quadraticCurveTo(-15 + braidLagX * 0.55, 11 + braidLagY * 0.5, -13 + braidLagX, 24 + braidLagY);
+    ctx.lineTo(-7 + braidLagX * 0.88, 22 + braidLagY);
+    ctx.quadraticCurveTo(-9 + braidLagX * 0.45, 9 + braidLagY * 0.4, -8, -4);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // Салатовая резинка на кончике косы
+    ctx.fillStyle = '#d9ed92';
+    ctx.beginPath();
+    ctx.arc(-10 + braidLagX * 0.92, 22 + braidLagY, 2.2, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(4.2, -2.2, 6, 3.6);
@@ -578,27 +764,49 @@ window.FIGHTERS = {
     if (p.blocking) {
       this.drawArm(ctx, 6, -101, 0.25, 1.85, 18.5, 18, 9.2, 8, '#f2c6a0', '#f2c6a0', '#2d5a44');
       ctx.strokeStyle = '#38bdf8';
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 12;
       ctx.lineWidth = 2.6;
       ctx.strokeRect(8, -114, 12, 36);
-      ctx.shadowBlur = 0;
-    } else if (p.oraTimer > 0) {
-      // Боевая стойка с вытянутой нитью во время ульты ORA ORA RUSH
-      const weave = Math.sin(Date.now() * 0.025) * 0.14;
-      this.drawArm(ctx, 6, -101, 1.25 + weave, 0.35, 19, 18.5, 9.4, 8.2, '#f2c6a0', '#f2c6a0', '#38bdf8');
+    } else if (isChokeCast) {
+      // Выразительный выброс нитей при Удушье
+      this.drawArm(ctx, 6, -101, -0.2 + 1.65 * cP.active, 0.95 * (1 - cP.active) + 0.15, 20, 19.5, 9.4, 8.2, '#f2c6a0', '#f2c6a0', '#38bdf8');
+    } else if (isOra) {
+      // 3-фазная стойка ульты: захват кокона -> дирижирование шквалом -> плавный выход
+      const oraPrep = p.oraTimer > 2.15;
+      const oraEnd = p.oraTimer < 0.25 ? (p.oraTimer / 0.25) : 1;
+      const weave = oraPrep ? 0.25 : (Math.sin(Date.now() * 0.025) * 0.14 * oraEnd);
+      this.drawArm(ctx, 6, -101, (oraPrep ? 1.45 : 1.25) * oraEnd + weave, 0.35, 19, 18.5, 9.4, 8.2, '#f2c6a0', '#f2c6a0', '#38bdf8');
+    } else if (isStringPull) {
+      const dxLoc = (pk.curX - p.x) * (p.facing || 1) - 6;
+      const dyLoc = (pk.curY - p.y) + 101;
+      const aimAng = Math.atan2(dxLoc, dyLoc);
+      const retractBend = pkP >= 0.38 ? (0.14 + Math.min(1, (pkP - 0.38) / 0.58) * 0.65) : 0.14;
+      this.drawArm(ctx, 6, -101, aimAng - retractBend * 0.45, retractBend, 20, 19.5, 9.4, 8.2, '#f2c6a0', '#f2c6a0', '#38bdf8');
+    } else if (isHandLift) {
+      const liftAng = pkP < 0.32 ? 0.52 : (0.52 + Math.min(1, (pkP - 0.32) / 0.56) * 0.6);
+      this.drawArm(ctx, 6, -101, liftAng, 0.48, 19, 18.5, 9.2, 8, '#f2c6a0', '#f2c6a0', '#2d5a44');
+    } else if (isThrow) {
+      this.drawArm(ctx, 6, -101, 0.2 + 1.55 * tP, 0.35, 20.5, 19.5, 9.4, 8.4, '#f2c6a0', '#f2c6a0', '#38bdf8');
     } else if (isPunch) {
       this.drawArm(ctx, 6, -100, -0.25 + 1.8 * pP, 1.35 * (1 - pP) + 0.1, 21.5, 21, 9.6, 8.6, '#f2c6a0', '#f2c6a0', '#38bdf8', true);
+    } else if (p.item) {
+      const holdAng = p.item.type === 'crate' ? 0.92 : 0.58;
+      this.drawArm(ctx, 6, -101, holdAng, 0.68, 18.5, 18, 9.2, 8, '#f2c6a0', '#f2c6a0', '#2d5a44');
     } else {
       this.drawArm(ctx, 6, -101, moving ? walk * 0.55 - 0.1 : -0.1 - breath * 0.04, 1.3, 18.5, 18, 9.2, 8, '#f2c6a0', '#f2c6a0', '#2d5a44');
     }
 
     if (p.item) {
-      ctx.fillStyle = p.item.type === 'brick' ? '#bc4749' : '#adb5bd';
-      ctx.strokeStyle = '#140e1f';
-      ctx.lineWidth = 1.3;
-      ctx.fillRect(14, -86, 16, 11);
-      ctx.strokeRect(14, -86, 16, 11);
+      if (window.RENDER && RENDER.drawItemModel) {
+        const hx = p.item.type === 'crate' ? 28 : 24;
+        const hy = p.item.type === 'crate' ? -84 : -80;
+        RENDER.drawItemModel(ctx, p.item.type, hx, hy, { scale: p.item.type === 'crate' ? 0.92 : 0.95 });
+      } else {
+        ctx.fillStyle = p.item.type === 'brick' ? '#bc4749' : '#adb5bd';
+        ctx.strokeStyle = '#140e1f';
+        ctx.lineWidth = 1.3;
+        ctx.fillRect(14, -86, 16, 11);
+        ctx.strokeRect(14, -86, 16, 11);
+      }
     }
 
     ctx.restore();
@@ -608,32 +816,46 @@ window.FIGHTERS = {
   drawStoneFree(ctx, p) {
     const s = p.stand;
     if (!s.active) return;
-    ctx.save();
+
     const hover = Math.sin(Date.now() * 0.006) * 5.5;
-    ctx.translate(p.x + p.facing * 46, p.y - 10 + hover);
+    const ora = p.oraTimer > 0;
+    const isChokeCast = s.anim === 'chokeCast' && (s.animTimer || 0) > 0;
+    const isKick = s.anim === 'kick';
+    const isPunch = s.anim === 'punch' || ora;
+    const advX = (isPunch || isKick || isChokeCast) ? 58 : 46;
+    const desiredLean = ora ? 0.16 : (isChokeCast ? 0.18 : ((p._dyn ? p._dyn.lean : 0) * 0.7));
+    const dyn = this.updateStandFollow(p, p.x + p.facing * advX, p.y - 10, desiredLean, 14);
+
+    ctx.save();
+    ctx.translate(dyn.standX, dyn.standY + hover);
     ctx.scale(p.facing, 1);
+    ctx.translate(0, -64);
+    ctx.rotate(dyn.standLean);
+    ctx.translate(0, 64);
 
-    const aura = ctx.createRadialGradient(0, -76, 12, 0, -76, 76);
-    aura.addColorStop(0, 'rgba(56,189,248,0.38)');
-    aura.addColorStop(0.6, 'rgba(0,180,216,0.16)');
-    aura.addColorStop(1, 'rgba(56,189,248,0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, -76, 76, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 16;
+    // Оптимизированная аура Stone Free (без per-frame createRadialGradient)
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+    ctx.beginPath(); ctx.arc(0, -76, 74, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(0, 180, 216, 0.14)';
+    ctx.beginPath(); ctx.arc(0, -76, 48, 0, Math.PI * 2); ctx.fill();
 
-    const ora = p.oraTimer > 0, isKick = s.anim === 'kick', isPunch = s.anim === 'punch' || ora;
-    const kP = isKick ? Math.sin((1 - s.animTimer / s.animDur) * Math.PI) : 0;
-    const pP = ora ? (0.5 + 0.5 * Math.sin(Date.now() * 0.065)) : (isPunch ? Math.sin((1 - s.animTimer / s.animDur) * Math.PI) : 0);
+    const kP = isKick ? this.animPhase(s.animTimer, s.animDur).swing : 0;
+    const cP = isChokeCast ? this.animPhase(s.animTimer, s.animDur) : null;
+    const oraActive = ora && p.oraTimer <= 2.15;
+    const oraPrep = ora && p.oraTimer > 2.15;
+    const pP = oraActive
+      ? (0.5 + 0.5 * Math.sin(Date.now() * 0.068))
+      : (s.anim === 'punch' ? this.animPhase(s.animTimer, s.animDur).swing : 0);
 
     this.drawLeg(ctx, -4, -52, -0.15, 0.25, 25, 25, 12, 10, '#0077b6', '#023e8a', '#90e0ef');
     this.drawLeg(ctx, 4, -52, isKick ? 1.55 * kP : 0.18, isKick ? 0.08 : 0.28, 25, 26, 12.5, 10.5, '#00b4d8', '#023e8a', '#90e0ef');
 
-    if (ora) {
+    if (oraActive) {
       const aP = 1 - pP;
-      this.drawArm(ctx, -7, -100, -0.2 + 1.75 * aP, 1.3 * (1 - aP) + 0.1, 22, 22, 10, 8.8, '#0096c7', '#48cae4', '#ffbe0b', true);
+      this.drawArm(ctx, -7, -100, -0.25 + 1.85 * aP, 1.25 * (1 - aP) + 0.1, 22, 22, 10, 8.8, '#0096c7', '#48cae4', '#ffbe0b', true);
+    } else if (oraPrep || isChokeCast) {
+      const ext = oraPrep ? 1.15 : (1.35 * cP.active);
+      this.drawArm(ctx, -7, -100, -0.2 + ext, 0.65, 20.5, 20, 9.8, 8.6, '#0096c7', '#48cae4', '#ffbe0b');
     } else {
       this.drawArm(ctx, -7, -100, -0.12, 1.3, 19.5, 19.5, 9.6, 8.6, '#0096c7', '#48cae4', '#343a40');
     }
@@ -666,6 +888,7 @@ window.FIGHTERS = {
     ctx.moveTo(-7, -61); ctx.lineTo(7, -61);
     ctx.stroke();
 
+    // Плечевые диски с золотым сердечником и объёмным бликом
     ctx.fillStyle = '#343a40';
     ctx.strokeStyle = '#023e8a';
     ctx.lineWidth = 1.6;
@@ -716,13 +939,18 @@ window.FIGHTERS = {
     ctx.stroke();
     ctx.restore();
 
-    if (isPunch) {
-      this.drawArm(ctx, 7, -99, -0.2 + 1.75 * pP, 1.3 * (1 - pP) + 0.1, 22.5, 22.5, 10.2, 9, '#00b4d8', '#48cae4', '#ffbe0b', true);
+    if (isChokeCast) {
+      this.drawArm(ctx, 7, -99, -0.25 + 1.75 * cP.active, 0.9 * (1 - cP.active) + 0.15, 22, 22, 10.2, 9, '#00b4d8', '#48cae4', '#ffbe0b');
+    } else if (oraPrep) {
+      // Замах перед началом ORA ORA RUSH
+      this.drawArm(ctx, 7, -99, -0.65, 1.35, 21, 21, 10.2, 9, '#00b4d8', '#48cae4', '#ffbe0b');
+    } else if (isPunch) {
+      this.drawArm(ctx, 7, -99, -0.2 + 1.8 * pP, 1.3 * (1 - pP) + 0.1, 22.5, 22.5, 10.2, 9, '#00b4d8', '#48cae4', '#ffbe0b', true);
     } else {
       this.drawArm(ctx, 7, -99, -0.05, 1.3, 19.5, 19.5, 9.8, 8.8, '#00b4d8', '#48cae4', '#ffbe0b');
     }
 
-    if (ora) {
+    if (oraActive) {
       const t = Date.now() * 0.055;
       for (let i = 0; i < 6; i++) {
         const ph = (t + i * 1.1) % (Math.PI * 2);

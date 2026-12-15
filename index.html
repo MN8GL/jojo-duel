@@ -14,7 +14,7 @@
   <title>JoJo: Stone & Bomb Duel</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,700;0,900;1,900&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Montserrat:ital,wght@0,700;0,900;1,900&display=swap');
 
     :root {
       --bg-dark: #0a0614;
@@ -99,6 +99,460 @@
     #lobby-bg-canvas {
       position: absolute; inset: 0; width: 100%; height: 100%;
       z-index: 0; pointer-events: none;
+    }
+
+    /* ================= ХУДОЖЕСТВЕННОЕ ОФОРМЛЕНИЕ ПЕРСОНАЖЕЙ В МЕНЮ ================= */
+    #lobby-char-showcase {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .showcase-stage {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.42s ease, visibility 0.42s ease;
+    }
+    .showcase-stage.is-active {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    /* Мягкое атмосферное подсвечивание фона, чтобы тёмные силуэты (корона Whitesnake) чисто читались */
+    .showcase-aura-left,
+    .showcase-aura-right {
+      position: absolute;
+      bottom: 8vh;
+      width: clamp(260px, 28vw, 440px);
+      height: clamp(320px, 64vh, 560px);
+      border-radius: 50%;
+      filter: blur(48px);
+      opacity: 0;
+      transition: opacity 0.6s ease;
+    }
+    .showcase-stage.is-active .showcase-aura-left,
+    .showcase-stage.is-active .showcase-aura-right {
+      opacity: 1;
+    }
+    .showcase-aura-left {
+      left: clamp(8px, calc(50% - 660px), 16vw);
+      background: radial-gradient(circle at 50% 45%, rgba(138, 66, 224, 0.34) 0%, rgba(242, 193, 46, 0.1) 46%, transparent 74%);
+    }
+    .showcase-aura-right {
+      right: clamp(4px, calc(50% - 690px), 14vw);
+      background: radial-gradient(circle at 50% 34%, rgba(210, 224, 255, 0.24) 0%, rgba(125, 211, 252, 0.14) 45%, transparent 74%);
+    }
+    .showcase-jolyne .showcase-aura-left {
+      background: radial-gradient(circle at 50% 44%, rgba(0, 245, 212, 0.28) 0%, rgba(217, 238, 114, 0.11) 46%, transparent 74%);
+    }
+    .showcase-jolyne .showcase-aura-right {
+      background: radial-gradient(circle at 50% 38%, rgba(0, 187, 249, 0.32) 0%, rgba(34, 227, 245, 0.16) 46%, transparent 74%);
+    }
+
+    .showcase-slot {
+      position: absolute;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      will-change: transform, opacity;
+    }
+    .showcase-slot.showcase-left {
+      left: clamp(6px, calc(50% - 658px), 16vw);
+      bottom: -14px;
+      height: clamp(360px, 78vh, 650px);
+      z-index: 2;
+      opacity: 0;
+      transform: translateX(-34px) translateY(10px) scale(0.97);
+      transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.42s ease;
+    }
+    .showcase-slot.showcase-right {
+      right: clamp(-10px, calc(50% - 708px), 13vw);
+      bottom: 12px;
+      height: clamp(370px, 80vh, 665px);
+      z-index: 1;
+      opacity: 0;
+      transform: translateX(38px) translateY(14px) scale(0.92);
+      transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.06s, opacity 0.45s ease 0.06s;
+    }
+    .showcase-stage.is-active .showcase-slot.showcase-left {
+      opacity: 1;
+      transform: translateX(0) translateY(0) scale(1);
+    }
+    .showcase-stage.is-active .showcase-slot.showcase-right {
+      opacity: 1;
+      transform: translateX(0) translateY(0) scale(0.96);
+    }
+    .showcase-slot.showcase-right {
+      transform-origin: bottom center;
+    }
+
+    /* Стилизованная надпись ENRICO PUCCI справа сверху, над областью стенда Whitesnake */
+    .showcase-char-title {
+      position: absolute;
+      top: clamp(58px, calc(100vh - clamp(355px, 76.8vh, 638px) - 78px), 250px);
+      right: clamp(14px, calc(50% - 690px), 13vw);
+      width: clamp(220px, 24vw, 340px);
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-10px) scale(0.96);
+      transition:
+        opacity 0.46s ease 0.06s,
+        transform 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
+    }
+    .showcase-stage.is-active .showcase-char-title {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .showcase-title-name {
+      font-family: 'Cinzel', 'Montserrat', Georgia, serif;
+      font-weight: 900;
+      font-size: clamp(18px, 1.95vw, 28px);
+      line-height: 1.12;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      background: linear-gradient(180deg, #FFFFFF 0%, #FFFDF5 44%, #FDE047 78%, #EAB308 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter:
+        drop-shadow(0 2px 0 #3B0764)
+        drop-shadow(0 4px 10px rgba(30, 8, 56, 0.92))
+        drop-shadow(0 0 16px rgba(168, 85, 247, 0.55));
+      padding: 3px 4px;
+    }
+
+    .showcase-title-ornament-top,
+    .showcase-title-ornament-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 88%;
+    }
+    .showcase-title-ornament-top {
+      margin-bottom: 2px;
+    }
+    .showcase-title-ornament-bottom {
+      margin-top: 3px;
+    }
+    .showcase-char-title .ornament-line {
+      flex: 1;
+      height: 2px;
+      border-radius: 2px;
+      background: linear-gradient(90deg, rgba(126, 34, 206, 0) 0%, #9333EA 38%, #FACC15 80%, #FFFFFF 100%);
+      box-shadow: 0 0 8px rgba(168, 85, 247, 0.55);
+    }
+    .showcase-char-title .ornament-line:last-child {
+      background: linear-gradient(90deg, #FFFFFF 0%, #FACC15 20%, #9333EA 62%, rgba(126, 34, 206, 0) 100%);
+    }
+    .showcase-char-title .ornament-cross {
+      font-size: 11px;
+      line-height: 1;
+      color: #FDE047;
+      text-shadow: 0 0 8px rgba(250, 204, 21, 0.8), 0 0 12px rgba(147, 51, 234, 0.9);
+    }
+    .showcase-char-title .ornament-diamond {
+      width: 7px;
+      height: 7px;
+      background: #FFFFFF;
+      border: 1.5px solid #FACC15;
+      box-shadow: 0 0 8px #A855F7;
+      transform: rotate(45deg);
+      flex-shrink: 0;
+    }
+
+    /* Бирюзово-голубая палитра заголовка JOLYNE CUJOH */
+    .showcase-jolyne .showcase-title-name {
+      background: linear-gradient(180deg, #FFFFFF 0%, #ECFEFF 42%, #67E8F9 76%, #00BBF9 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter:
+        drop-shadow(0 2px 0 #083344)
+        drop-shadow(0 4px 10px rgba(4, 26, 40, 0.92))
+        drop-shadow(0 0 16px rgba(0, 245, 212, 0.58));
+    }
+    .showcase-jolyne .showcase-char-title .ornament-line {
+      background: linear-gradient(90deg, rgba(0, 187, 249, 0) 0%, #00BBF9 38%, #00F5D4 78%, #FFFFFF 100%);
+      box-shadow: 0 0 8px rgba(0, 245, 212, 0.58);
+    }
+    .showcase-jolyne .showcase-char-title .ornament-line:last-child {
+      background: linear-gradient(90deg, #FFFFFF 0%, #00F5D4 22%, #00BBF9 62%, rgba(0, 187, 249, 0) 100%);
+    }
+    .showcase-jolyne .showcase-char-title .ornament-cross {
+      color: #67E8F9;
+      text-shadow: 0 0 8px rgba(0, 245, 212, 0.85), 0 0 12px rgba(0, 187, 249, 0.9);
+    }
+    .showcase-jolyne .showcase-char-title .ornament-diamond {
+      background: #FFFFFF;
+      border-color: #00F5D4;
+      box-shadow: 0 0 8px #00BBF9;
+    }
+
+    /* Приглушаем фоновую катакану справа сверху при показе заголовка персонажа, чтобы не мешала чтению */
+    #select-screen:has(.showcase-stage.is-active) .menacing-bg.m-3 {
+      opacity: 0.14;
+      transition: opacity 0.4s ease;
+    }
+
+    .showcase-svg {
+      height: 100%;
+      width: auto;
+      display: block;
+      overflow: visible;
+    }
+    .showcase-pucci-svg,
+    .showcase-ws-svg,
+    .showcase-jolyne-svg,
+    .showcase-sf-svg {
+      filter: drop-shadow(0 18px 34px rgba(10, 5, 24, 0.65));
+    }
+
+    /* Поэлементная плавная Idle-анимация Энрико Пуччи */
+    .showcase-svg g[class^="idle-"] {
+      transform-box: view-box;
+      will-change: transform;
+    }
+    .idle-pucci-root {
+      transform-origin: 172px 540px;
+      animation: pucciIdleBreath 4.8s ease-in-out infinite;
+    }
+    .idle-pucci-torso {
+      transform-origin: 175px 312px;
+      animation: pucciIdleTorso 6.2s ease-in-out infinite;
+    }
+    .idle-pucci-head {
+      transform-origin: 172px 116px;
+      animation: pucciIdleHead 6.8s ease-in-out infinite;
+    }
+    .idle-pucci-arm {
+      transform-origin: 108px 154px;
+      animation: pucciIdleArm 4.4s ease-in-out infinite;
+    }
+    .idle-pucci-ribbons {
+      transform-origin: 188px 130px;
+      animation: pucciIdleRibbons 3.9s ease-in-out infinite;
+    }
+
+    /* Поэлементная плавная Idle-анимация Whitesnake */
+    .idle-ws-root {
+      transform-origin: 184px 540px;
+      animation: wsIdleFloat 5.4s ease-in-out infinite;
+    }
+    .idle-ws-torso {
+      transform-origin: 184px 276px;
+      animation: wsIdleTorso 6.6s ease-in-out infinite;
+    }
+    .idle-ws-head {
+      transform-origin: 183px 136px;
+      animation: wsIdleHead 5.8s ease-in-out infinite;
+    }
+    .idle-ws-arm-l {
+      transform-origin: 118px 168px;
+      animation: wsIdleArmL 4.9s ease-in-out infinite;
+    }
+    .idle-ws-arm-r {
+      transform-origin: 256px 168px;
+      animation: wsIdleArmR 5.2s ease-in-out infinite;
+    }
+    .idle-ws-disc {
+      transform-origin: 328px 364px;
+      animation: wsIdleDisc 4.2s ease-in-out infinite;
+    }
+
+    /* Поэлементная плавная Idle-анимация Джолин Куджо */
+    .idle-jolyne-root {
+      transform-origin: 171px 540px;
+      animation: jolyneIdleBreath 4.6s ease-in-out infinite;
+    }
+    .idle-jolyne-torso {
+      transform-origin: 171px 292px;
+      animation: jolyneIdleTorso 5.9s ease-in-out infinite;
+    }
+    .idle-jolyne-head {
+      transform-origin: 171px 118px;
+      animation: jolyneIdleHead 6.4s ease-in-out infinite;
+    }
+    .idle-jolyne-hair {
+      transform-origin: 188px 124px;
+      animation: jolyneIdleHair 3.8s ease-in-out infinite;
+    }
+    .idle-jolyne-arm-r {
+      transform-origin: 126px 152px;
+      animation: jolyneIdleArmR 4.5s ease-in-out infinite;
+    }
+    .idle-jolyne-arm-l {
+      transform-origin: 214px 150px;
+      animation: jolyneIdleArmL 5.2s ease-in-out infinite;
+    }
+
+    /* Поэлементная плавная Idle-анимация Stone Free */
+    .idle-sf-root {
+      transform-origin: 185px 540px;
+      animation: sfIdleFloat 5.2s ease-in-out infinite;
+    }
+    .idle-sf-torso {
+      transform-origin: 185px 278px;
+      animation: sfIdleTorso 6.4s ease-in-out infinite;
+    }
+    .idle-sf-head {
+      transform-origin: 185px 136px;
+      animation: sfIdleHead 5.6s ease-in-out infinite;
+    }
+    .idle-sf-arm-l {
+      transform-origin: 118px 168px;
+      animation: sfIdleArmL 4.6s ease-in-out infinite;
+    }
+    .idle-sf-arm-r {
+      transform-origin: 256px 168px;
+      animation: sfIdleArmR 5.0s ease-in-out infinite;
+    }
+
+    @keyframes pucciIdleBreath {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4.5px); }
+    }
+    @keyframes pucciIdleTorso {
+      0%, 100% { transform: rotate(-0.85deg); }
+      50% { transform: rotate(0.95deg); }
+    }
+    @keyframes pucciIdleHead {
+      0%, 100% { transform: rotate(-1.3deg) translateY(0px); }
+      50% { transform: rotate(1.15deg) translateY(0.8px); }
+    }
+    @keyframes pucciIdleArm {
+      0%, 100% { transform: rotate(-2.8deg); }
+      50% { transform: rotate(3.4deg); }
+    }
+    @keyframes pucciIdleRibbons {
+      0%, 100% { transform: rotate(-2.2deg); }
+      50% { transform: rotate(3.2deg); }
+    }
+
+    @keyframes wsIdleFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes wsIdleTorso {
+      0%, 100% { transform: rotate(1.0deg); }
+      50% { transform: rotate(-1.05deg); }
+    }
+    @keyframes wsIdleHead {
+      0%, 100% { transform: rotate(-1.4deg) translateY(0px); }
+      50% { transform: rotate(1.3deg) translateY(-1px); }
+    }
+    @keyframes wsIdleArmL {
+      0%, 100% { transform: rotate(-2.1deg); }
+      50% { transform: rotate(2.3deg); }
+    }
+    @keyframes wsIdleArmR {
+      0%, 100% { transform: rotate(2.3deg); }
+      50% { transform: rotate(-2.4deg); }
+    }
+    @keyframes wsIdleDisc {
+      0%, 100% { transform: rotate(-3deg); }
+      50% { transform: rotate(3deg); }
+    }
+
+    @keyframes jolyneIdleBreath {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    @keyframes jolyneIdleTorso {
+      0%, 100% { transform: rotate(-0.9deg); }
+      50% { transform: rotate(0.95deg); }
+    }
+    @keyframes jolyneIdleHead {
+      0%, 100% { transform: rotate(-1.4deg) translateY(0px); }
+      50% { transform: rotate(1.3deg) translateY(0.7px); }
+    }
+    @keyframes jolyneIdleHair {
+      0%, 100% { transform: rotate(-2.8deg); }
+      50% { transform: rotate(3.4deg); }
+    }
+    @keyframes jolyneIdleArmR {
+      0%, 100% { transform: rotate(-2.4deg); }
+      50% { transform: rotate(3.0deg); }
+    }
+    @keyframes jolyneIdleArmL {
+      0%, 100% { transform: rotate(-0.85deg); }
+      50% { transform: rotate(0.95deg); }
+    }
+
+    @keyframes sfIdleFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6.5px); }
+    }
+    @keyframes sfIdleTorso {
+      0%, 100% { transform: rotate(1.0deg); }
+      50% { transform: rotate(-1.05deg); }
+    }
+    @keyframes sfIdleHead {
+      0%, 100% { transform: rotate(-1.5deg) translateY(0px); }
+      50% { transform: rotate(1.4deg) translateY(-1px); }
+    }
+    @keyframes sfIdleArmL {
+      0%, 100% { transform: rotate(-2.3deg); }
+      50% { transform: rotate(2.5deg); }
+    }
+    @keyframes sfIdleArmR {
+      0%, 100% { transform: rotate(2.4deg); }
+      50% { transform: rotate(-2.4deg); }
+    }
+
+    @media (max-width: 1120px) {
+      .showcase-slot.showcase-left {
+        left: -18px;
+        height: clamp(290px, 66vh, 500px);
+      }
+      .showcase-slot.showcase-right {
+        right: -24px;
+        height: clamp(300px, 68vh, 515px);
+      }
+      .showcase-char-title {
+        top: 56px;
+        right: 12px;
+        width: auto;
+      }
+      .showcase-title-name {
+        font-size: clamp(15px, 2vw, 21px);
+      }
+      .showcase-stage.is-active .showcase-slot.showcase-left { opacity: 0.84; }
+      .showcase-stage.is-active .showcase-slot.showcase-right { opacity: 0.82; }
+    }
+    @media (max-width: 820px) {
+      .showcase-slot.showcase-left {
+        left: -34px;
+        height: clamp(240px, 56vh, 380px);
+      }
+      .showcase-slot.showcase-right {
+        right: -40px;
+        height: clamp(248px, 58vh, 392px);
+      }
+      .showcase-char-title {
+        top: 54px;
+        right: 10px;
+      }
+      .showcase-title-name {
+        font-size: 14px;
+        letter-spacing: 0.1em;
+      }
+      .showcase-stage.is-active .showcase-slot.showcase-left { opacity: 0.56; }
+      .showcase-stage.is-active .showcase-slot.showcase-right { opacity: 0.54; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .showcase-svg g[class^="idle-"] { animation: none !important; }
     }
 
     .menacing-bg {
@@ -248,34 +702,37 @@
     }
 
     .char-btn {
-      flex: 1; min-width: 185px;
-      padding: 12px 14px;
+      flex: 1; min-width: 135px;
+      padding: 12px 10px;
       border-radius: 16px;
       border: 2px solid rgba(255, 255, 255, 0.16);
       background: linear-gradient(160deg, rgba(28, 21, 56, 0.95), rgba(14, 10, 30, 0.98));
       color: #fff;
       font-family: inherit;
       cursor: pointer;
-      display: flex; align-items: center; gap: 12px;
-      text-align: left;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+      text-align: center;
       transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
 
     .char-avatar {
-      width: 48px; height: 48px;
-      border-radius: 12px;
+      width: 54px; height: 54px;
       display: flex; align-items: center; justify-content: center;
       flex-shrink: 0;
-      border: 1.5px solid rgba(255, 255, 255, 0.2);
     }
-    .char-btn.jolyne .char-avatar { background: radial-gradient(circle, rgba(0, 245, 212, 0.25), rgba(16, 42, 34, 0.9)); border-color: rgba(0, 245, 212, 0.45); }
-    .char-btn.kira .char-avatar { background: radial-gradient(circle, rgba(255, 77, 141, 0.25), rgba(45, 16, 48, 0.9)); border-color: rgba(255, 77, 141, 0.45); }
-    .char-btn.pucci .char-avatar { background: radial-gradient(circle, rgba(254, 228, 64, 0.25), rgba(24, 24, 32, 0.95)); border-color: rgba(254, 228, 64, 0.45); }
-    .char-avatar svg { width: 40px; height: 40px; }
+    .char-avatar svg { width: 54px; height: 54px; display: block; }
+    .char-btn.jolyne .char-avatar svg { filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.65)); }
+    .char-btn.kira .char-avatar svg { filter: drop-shadow(0 0 8px rgba(255, 112, 166, 0.65)); }
+    .char-btn.pucci .char-avatar svg { filter: drop-shadow(0 0 8px rgba(253, 224, 71, 0.65)); }
 
-    .char-info { display: flex; flex-direction: column; gap: 3px; }
-    .char-name { font-size: 15px; font-weight: 900; letter-spacing: 1px; }
-    .char-stand { font-size: 10.5px; font-weight: 700; opacity: 0.78; letter-spacing: 0.5px; }
+    .char-info { display: flex; flex-direction: column; gap: 2px; align-items: center; }
+    .char-name { font-size: 13px; font-weight: 800; letter-spacing: 0.5px; }
+    .char-stand { font-size: 10.5px; font-weight: 700; opacity: 0.92; letter-spacing: 0.3px; }
+    .char-btn.jolyne .char-stand { color: #38bdf8; }
+    .char-btn.kira .char-stand { color: #ff70a6; }
+    .char-btn.pucci .char-stand { color: #fde047; }
+    .char-btn.dio .char-stand { color: #facc15; }
+    .char-btn.dio .char-avatar svg { filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.72)); }
 
     .char-btn.jolyne:hover, .char-btn.jolyne.selected {
       border-color: var(--jolyne-cyan);
@@ -300,6 +757,14 @@
       transform: translateY(-2px);
     }
     .char-btn.pucci.selected .char-stand { color: var(--jojo-gold); opacity: 1; }
+
+    .char-btn.dio:hover, .char-btn.dio.selected {
+      border-color: #facc15;
+      background: linear-gradient(145deg, rgba(202, 138, 4, 0.45), rgba(20, 83, 45, 0.6));
+      box-shadow: 0 0 26px rgba(250, 204, 21, 0.5), inset 0 0 12px rgba(250, 204, 21, 0.22);
+      transform: translateY(-2px);
+    }
+    .char-btn.dio.selected .char-stand { color: #fef08a; opacity: 1; }
 
     /* ================= КНОПКА СКИЛЛЫ И ОПИСАНИЕ ================= */
     #skills-btn-wrap { margin-top: 8px; }
@@ -428,48 +893,312 @@
 
     /* Экранные кнопки управления (ПК + Мобильная адаптация) */
     #controls {
+      --skill-accent: var(--jolyne-cyan);
+      --skill-accent-2: var(--jolyne-blue);
+      --skill-glow: rgba(0, 245, 212, 0.28);
+      --skill-surface: linear-gradient(155deg, rgba(8, 52, 86, 0.92), rgba(14, 18, 46, 0.96));
       position: fixed;
-      bottom: max(12px, env(safe-area-inset-bottom));
+      bottom: max(10px, env(safe-area-inset-bottom));
       left: max(12px, env(safe-area-inset-left));
       right: max(12px, env(safe-area-inset-right));
       z-index: 10;
-      display: flex; justify-content: space-between; align-items: flex-end;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
       pointer-events: none;
       touch-action: none;
     }
-    .pad {
-      display: flex; gap: 7px; flex-wrap: wrap; max-width: 48%;
+    #controls[data-char="kira"] {
+      --skill-accent: var(--kira-pink);
+      --skill-accent-2: var(--kira-purple);
+      --skill-glow: rgba(255, 77, 141, 0.3);
+      --skill-surface: linear-gradient(155deg, rgba(78, 18, 72, 0.92), rgba(24, 10, 44, 0.96));
+    }
+    #controls[data-char="pucci"] {
+      --skill-accent: var(--jojo-gold);
+      --skill-accent-2: #c084fc;
+      --skill-glow: rgba(254, 228, 64, 0.26);
+      --skill-surface: linear-gradient(155deg, rgba(48, 36, 76, 0.92), rgba(18, 14, 36, 0.96));
+    }
+    #controls[data-char="pucci"][data-stage="2"] {
+      --skill-accent: #4ade80;
+      --skill-accent-2: var(--jojo-gold);
+      --skill-glow: rgba(74, 222, 128, 0.28);
+      --skill-surface: linear-gradient(155deg, rgba(16, 62, 46, 0.92), rgba(14, 18, 38, 0.96));
+    }
+    #controls[data-char="pucci"][data-stage="3"] {
+      --skill-accent: var(--jojo-gold);
+      --skill-accent-2: #fb923c;
+      --skill-glow: rgba(254, 228, 64, 0.36);
+      --skill-surface: linear-gradient(155deg, rgba(78, 52, 14, 0.92), rgba(28, 16, 40, 0.96));
+    }
+    #controls[data-char="dio"] {
+      --skill-accent: #facc15;
+      --skill-accent-2: #22c55e;
+      --skill-glow: rgba(250, 204, 21, 0.34);
+      --skill-surface: linear-gradient(155deg, rgba(84, 58, 10, 0.92), rgba(24, 16, 36, 0.96));
+    }
+
+    .controls-dock {
+      display: inline-flex;
+      align-items: stretch;
+      gap: 12px;
+      max-width: 100%;
+      padding: 8px 12px;
+      border-radius: 18px;
+      background: linear-gradient(180deg, rgba(16, 11, 34, 0.84), rgba(8, 5, 18, 0.92));
+      border: 1.5px solid rgba(254, 228, 64, 0.32);
+      box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.65),
+        0 0 22px rgba(155, 93, 229, 0.2),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(10px);
       pointer-events: auto;
       touch-action: none;
     }
-    .btn {
-      padding: 11px 13px; border-radius: 12px;
-      border: 1.5px solid rgba(255, 255, 255, 0.38);
-      background: rgba(20, 15, 44, 0.82); color: #fff;
-      font-family: inherit;
-      font-size: 12px; font-weight: 800; cursor: pointer;
+
+    .pad {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 6px;
+      pointer-events: auto;
       touch-action: none;
-      backdrop-filter: blur(4px);
     }
-    .btn.pressed, .btn:active {
+    .pad-actions {
+      padding: 4px 8px 5px;
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .pad-skills {
+      padding: 4px 9px 5px;
+      border-radius: 13px;
+      background: radial-gradient(circle at 50% 0%, var(--skill-glow), rgba(20, 11, 42, 0.45) 75%);
+      border: 1px solid rgba(254, 228, 64, 0.24);
+      box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.3);
+    }
+
+    .pad-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 2px;
+      line-height: 1;
+    }
+    .pad-title {
+      font-size: 9px;
+      font-weight: 900;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: #94a3b8;
+    }
+    .pad-skills .pad-title {
+      color: var(--jojo-gold);
+      text-shadow: 0 0 8px rgba(254, 228, 64, 0.35);
+    }
+    .pad-stand-tag {
+      font-size: 9px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--skill-accent);
+      opacity: 0.92;
+    }
+
+    .pad-row {
+      display: flex;
+      align-items: stretch;
+      gap: 7px;
+      flex-wrap: nowrap;
+    }
+
+    .controls-divider {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      flex-shrink: 0;
+      position: relative;
+      user-select: none;
+    }
+    .controls-divider::before,
+    .controls-divider::after {
+      content: "";
+      width: 1.5px;
+      flex: 1;
+      background: linear-gradient(180deg, transparent, rgba(254, 228, 64, 0.45), transparent);
+    }
+    .controls-divider span {
+      font-size: 11px;
+      line-height: 1;
+      margin: 4px 0;
+      color: var(--jojo-gold);
+      text-shadow: 0 0 8px rgba(254, 228, 64, 0.7);
+    }
+
+    .btn {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-width: 72px;
+      height: 52px;
+      padding: 6px 10px 5px;
+      border-radius: 11px;
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      background: linear-gradient(180deg, rgba(34, 26, 66, 0.92), rgba(16, 11, 34, 0.96));
+      color: #fff;
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      cursor: pointer;
+      touch-action: none;
+      overflow: hidden;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, opacity 0.16s ease;
+    }
+    .btn-key, .btn-icon, .btn-label { pointer-events: none; }
+    .btn-key {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #e2e8f0;
+      font-size: 8.5px;
+      font-weight: 900;
+      line-height: 1.25;
+      letter-spacing: 0.3px;
+    }
+    .btn-icon {
+      font-size: 16px;
+      line-height: 1;
+      margin-top: 2px;
+    }
+    .btn-label {
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      line-height: 1.05;
+    }
+
+    /* Основные действия: приоритетные удары и защита/предмет */
+    .btn.primary-act {
+      min-width: 78px;
+      border-color: rgba(125, 211, 252, 0.42);
+      background: linear-gradient(180deg, rgba(44, 34, 86, 0.95), rgba(20, 14, 46, 0.98));
+    }
+    .btn.utility-act {
+      min-width: 70px;
+      border-color: rgba(203, 213, 225, 0.24);
+      background: linear-gradient(180deg, rgba(26, 22, 52, 0.9), rgba(14, 10, 30, 0.95));
+      color: #e2e8f0;
+    }
+
+    /* Способности (скиллы): выраженный JoJo-стиль и визуальное отличие */
+    .btn.skill-btn {
+      min-width: 82px;
+      height: 54px;
+      border-radius: 12px 5px 12px 5px;
+      border: 1.5px solid var(--skill-accent);
+      background: var(--skill-surface);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5), 0 0 10px var(--skill-glow), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+    .btn.skill-btn::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2.5px;
+      background: linear-gradient(90deg, var(--skill-accent), var(--skill-accent-2));
+      opacity: 0.95;
+      pointer-events: none;
+    }
+    .btn.skill-btn .btn-key {
+      background: linear-gradient(135deg, #7209b7, #b5179e);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #fff;
+    }
+    .btn.skill-btn.punch-skill {
+      min-width: 78px;
+      border-color: rgba(254, 228, 64, 0.45);
+    }
+    .btn.skill-btn.stand-skill {
+      min-width: 84px;
+      border-width: 2px;
+    }
+    .btn.skill-btn.ult-skill {
+      min-width: 88px;
+      border-color: rgba(254, 228, 64, 0.55);
+      background: linear-gradient(155deg, rgba(72, 24, 52, 0.92), rgba(26, 10, 34, 0.96));
+    }
+    .btn.skill-btn.ult-skill::before {
+      background: linear-gradient(90deg, var(--jojo-gold), #fb5607);
+    }
+    .btn.skill-btn.ult-skill .btn-key {
+      background: linear-gradient(135deg, #d97706, #b91c1c);
+      border-color: rgba(254, 228, 64, 0.5);
+    }
+
+    @media (hover: hover) {
+      .btn:not(:disabled):hover {
+        transform: translateY(-2px);
+        border-color: var(--jojo-gold);
+        box-shadow: 0 7px 16px rgba(0, 0, 0, 0.55), 0 0 12px rgba(254, 228, 64, 0.28);
+      }
+      .btn.skill-btn:not(:disabled):hover {
+        box-shadow: 0 7px 18px rgba(0, 0, 0, 0.58), 0 0 16px var(--skill-glow);
+      }
+    }
+
+    .btn.pressed, .btn:active:not(:disabled) {
       transform: scale(0.94);
       background: rgba(56, 189, 248, 0.45);
       border-color: var(--jolyne-cyan);
     }
-    .btn:disabled { opacity: 0.35; cursor: not-allowed; }
-    .btn.stand-on { border-color: var(--jolyne-cyan); box-shadow: 0 0 12px rgba(0, 245, 212, 0.6); }
-    .btn.detonate { border-color: var(--jojo-gold); background: rgba(230, 57, 70, 0.75); }
-    .btn.ult-ready { border-color: var(--jojo-gold); background: linear-gradient(135deg, #f77f00, #d62828); animation: pulse 1s infinite; }
+    .btn:disabled {
+      opacity: 0.35;
+      filter: saturate(0.35);
+      box-shadow: none;
+      transform: none;
+      cursor: not-allowed;
+    }
+    .btn.stand-on {
+      border-color: var(--jolyne-cyan);
+      box-shadow: 0 0 14px rgba(0, 245, 212, 0.65), inset 0 0 12px rgba(0, 245, 212, 0.22);
+    }
+    .btn.detonate {
+      border-color: var(--jojo-gold);
+      background: linear-gradient(135deg, rgba(230, 57, 70, 0.9), rgba(157, 2, 8, 0.94));
+      box-shadow: 0 0 14px rgba(230, 57, 70, 0.6);
+    }
+    .btn.ult-ready {
+      border-color: var(--jojo-gold);
+      background: linear-gradient(135deg, #f77f00, #d62828);
+      box-shadow: 0 0 18px rgba(254, 228, 64, 0.55), 0 0 10px rgba(247, 127, 0, 0.7);
+      animation: pulse 1s infinite;
+    }
     @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 
-    /* Адаптация только для смартфонов / сенсорных экранов */
-    @media (pointer: coarse), (max-width: 920px) {
+    /* Адаптация только для смартфонов / сенсорных экранов и узких окон */
+    @media (pointer: coarse), (max-width: 960px) {
       .lobby-container { padding: 14px 16px; border-radius: 16px; max-width: 94vw; }
       .subtitle { margin-bottom: 10px; font-size: 9.5px; }
-      .char-btn { min-width: 145px; padding: 9px 11px; gap: 9px; }
-      .char-avatar { width: 38px; height: 38px; }
-      .char-avatar svg { width: 32px; height: 32px; }
-      .char-name { font-size: 13px; }
+      .char-btn { min-width: 138px; padding: 9px 10px; gap: 5px; }
+      .char-avatar { width: 42px; height: 42px; }
+      .char-avatar svg { width: 42px; height: 42px; }
+      .char-name { font-size: 12.5px; }
       .m-btn { padding: 11px 14px; font-size: 13px; }
       .m-btn.start-btn { padding: 11px 16px; font-size: 14px; }
 
@@ -478,19 +1207,39 @@
       .sub-bar { height: 6px; }
       .hud-btn { padding: 5px 8px; font-size: 10px; }
 
-      .pad { gap: 8px; max-width: 49%; }
+      .controls-dock {
+        gap: 8px;
+        padding: 6px 9px;
+        border-radius: 15px;
+      }
+      .pad-actions, .pad-skills { padding: 4px 7px 5px; }
+      .pad-row { gap: 5px; }
       .btn {
-        min-width: 56px;
-        min-height: 46px;
-        padding: 12px 14px;
-        font-size: 12.5px;
-        border-radius: 14px;
-      }
-      #left-pad .btn {
         min-width: 64px;
-        min-height: 52px;
-        font-size: 14px;
+        height: 48px;
+        padding: 5px 6px 4px;
+        border-radius: 10px;
       }
+      .btn.primary-act { min-width: 66px; }
+      .btn.utility-act { min-width: 62px; }
+      .btn.skill-btn {
+        min-width: 68px;
+        height: 50px;
+      }
+      .btn.skill-btn.punch-skill { min-width: 66px; }
+      .btn.skill-btn.stand-skill,
+      .btn.skill-btn.ult-skill { min-width: 72px; }
+      .btn-icon { font-size: 15px; }
+      .btn-label { font-size: 9px; }
+      .btn-key { font-size: 7.5px; padding: 1px 4px; }
+    }
+    @media (max-width: 720px) {
+      .controls-dock {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .controls-divider { display: none; }
+      .pad-row { flex-wrap: wrap; justify-content: center; }
     }
   </style>
 </head>
@@ -533,9 +1282,12 @@
     </div>
 
     <!-- Экранные кнопки управления -->
-    <div id="controls" class="hidden">
-      <div id="left-pad" class="pad"></div>
-      <div id="right-pad" class="pad" style="justify-content:flex-end;"></div>
+    <div id="controls" class="hidden" data-char="jolyne">
+      <div class="controls-dock">
+        <div id="left-pad" class="pad pad-actions"></div>
+        <div class="controls-divider" aria-hidden="true"><span>★</span></div>
+        <div id="right-pad" class="pad pad-skills"></div>
+      </div>
     </div>
 
     <!-- Главное меню / Лобби -->
@@ -597,60 +1349,166 @@
             <!-- Джолин -->
             <button id="btn-pick-jolyne" class="char-btn jolyne">
               <div class="char-avatar">
-                <svg viewBox="0 0 48 48">
-                  <circle cx="15" cy="11" r="6.5" fill="#1b4332" stroke="#d9ed92" stroke-width="1.8"/>
-                  <circle cx="33" cy="11" r="6.5" fill="#1b4332" stroke="#d9ed92" stroke-width="1.8"/>
-                  <path d="M12 20 L10 38 L16 38 Z" fill="#1b4332"/>
-                  <path d="M36 20 L38 38 L32 38 Z" fill="#1b4332"/>
-                  <circle cx="24" cy="25" r="12" fill="#f2c6a0" stroke="#140e1f" stroke-width="1.8"/>
-                  <rect x="13" y="15" width="22" height="4" rx="2" fill="#d9ed92" stroke="#140e1f" stroke-width="1.2"/>
-                  <polygon points="21,18 33,21 26,28" fill="#d9ed92" stroke="#140e1f" stroke-width="1.2"/>
-                  <circle cx="20" cy="25" r="1.6" fill="#00bbf9"/>
-                  <circle cx="28" cy="25" r="1.6" fill="#00bbf9"/>
-                  <ellipse cx="24" cy="31.5" rx="2.6" ry="1.3" fill="#2d6a4f"/>
+                <svg viewBox="0 0 64 64">
+                  <defs>
+                    <clipPath id="clip-jolyne"><circle cx="32" cy="32" r="27"/></clipPath>
+                    <radialGradient id="bg-jolyne" cx="50%" cy="42%" r="60%">
+                      <stop offset="0%" stop-color="#0c4a6e"/>
+                      <stop offset="100%" stop-color="#081326"/>
+                    </radialGradient>
+                  </defs>
+                  <circle cx="32" cy="32" r="28" fill="url(#bg-jolyne)" stroke="#38bdf8" stroke-width="2.2"/>
+                  <g clip-path="url(#clip-jolyne)">
+                    <!-- Нить Stone Free на фоне -->
+                    <path d="M5 48 C18 40, 46 22, 60 16" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="3 2" opacity="0.7"/>
+                    <!-- Паутинный топ + лямки + бабочка -->
+                    <path d="M16 64 L21 47 L43 47 L48 64 Z" fill="#2d5a44" stroke="#140e1f" stroke-width="1.6"/>
+                    <path d="M24 47 L25 41 M40 47 L39 41" stroke="#d9ed92" stroke-width="2.2"/>
+                    <ellipse cx="29.5" cy="54" rx="4.2" ry="2.6" transform="rotate(-20 29.5 54)" fill="#9b5de5" stroke="#140e1f" stroke-width="0.9"/>
+                    <ellipse cx="34.5" cy="54" rx="4.2" ry="2.6" transform="rotate(20 34.5 54)" fill="#9b5de5" stroke="#140e1f" stroke-width="0.9"/>
+                    <circle cx="32" cy="54" r="1.8" fill="#00f5d4"/>
+                    <!-- Шея и коса -->
+                    <rect x="28" y="38" width="8" height="10" fill="#dba074" stroke="#140e1f" stroke-width="1.2"/>
+                    <path d="M19 32 Q14 44 17 55 L22 53 Q20 43 23 32 Z" fill="#1b4332" stroke="#140e1f" stroke-width="1.3"/>
+                    <!-- Два пучка с салатовыми лентами -->
+                    <circle cx="22.5" cy="17" r="7.5" fill="#1b4332" stroke="#140e1f" stroke-width="1.6"/>
+                    <circle cx="41.5" cy="17" r="7.5" fill="#1b4332" stroke="#140e1f" stroke-width="1.6"/>
+                    <path d="M18 16 A5 5 0 1 1 26 19" fill="none" stroke="#d9ed92" stroke-width="1.8"/>
+                    <path d="M38 19 A5 5 0 1 1 46 16" fill="none" stroke="#d9ed92" stroke-width="1.8"/>
+                    <!-- Лицо Джолин -->
+                    <path d="M21 24 Q32 17 43 24 L42 36 Q32 45 22 36 Z" fill="#f2c6a0" stroke="#140e1f" stroke-width="1.6"/>
+                    <!-- Салатовая повязка и чёлка -->
+                    <rect x="20" y="21.5" width="24" height="4.2" rx="2" fill="#d9ed92" stroke="#140e1f" stroke-width="1.3"/>
+                    <path d="M30 24 L45 26.5 L40 35.5 L36 29 Z" fill="#d9ed92" stroke="#140e1f" stroke-width="1.3"/>
+                    <!-- Глаза и зелёные губы -->
+                    <rect x="24" y="29" width="5.2" height="3.2" fill="#fff"/><rect x="25.8" y="29" width="2.4" height="3.2" fill="#00bbf9"/>
+                    <rect x="34.8" y="29" width="5.2" height="3.2" fill="#fff"/><rect x="36.2" y="29" width="2.4" height="3.2" fill="#00bbf9"/>
+                    <path d="M23.5 27.5 L29.5 28.4 M40.5 27.5 L34.5 28.4" stroke="#140e1f" stroke-width="1.4"/>
+                    <ellipse cx="32" cy="37.2" rx="3.2" ry="1.5" fill="#2d6a4f"/>
+                  </g>
                 </svg>
               </div>
               <div class="char-info">
-                <span class="char-name">ДЖОЛИН</span>
-                <span class="char-stand">★ STONE FREE</span>
+                <span class="char-name">ДЖОЛИН КУДЖО</span>
+                <span class="char-stand">Stone Free • Нити</span>
               </div>
             </button>
 
             <!-- Кира -->
             <button id="btn-pick-kira" class="char-btn kira">
               <div class="char-avatar">
-                <svg viewBox="0 0 48 48">
-                  <path d="M16 36 L24 44 L32 36 L30 33 L18 33 Z" fill="#7b46a8" stroke="#1b1124" stroke-width="1.5"/>
-                  <circle cx="24" cy="24" r="12" fill="#f1c29b" stroke="#1b1124" stroke-width="1.8"/>
-                  <path d="M12 22 C11 11, 20 8, 28 9 C35 10, 37 16, 36 21 C32 16, 20 15, 12 22 Z" fill="#f4d35e" stroke="#1b1124" stroke-width="1.5"/>
-                  <circle cx="20" cy="23.5" r="1.6" fill="#3a86ff"/>
-                  <circle cx="28" cy="23.5" r="1.6" fill="#3a86ff"/>
-                  <path d="M20 30 Q24 32.5 28 29.5" fill="none" stroke="#5c4738" stroke-width="1.6" stroke-linecap="round"/>
+                <svg viewBox="0 0 64 64">
+                  <defs>
+                    <clipPath id="clip-kira"><circle cx="32" cy="32" r="27"/></clipPath>
+                    <radialGradient id="bg-kira" cx="50%" cy="42%" r="60%">
+                      <stop offset="0%" stop-color="#4c1d95"/>
+                      <stop offset="100%" stop-color="#140821"/>
+                    </radialGradient>
+                  </defs>
+                  <circle cx="32" cy="32" r="28" fill="url(#bg-kira)" stroke="#ff70a6" stroke-width="2.2"/>
+                  <g clip-path="url(#clip-kira)">
+                    <!-- Фиолетовый двубортный пиджак, голубая рубашка и галстук с черепом -->
+                    <path d="M12 64 L18 46 L46 46 L52 64 Z" fill="#9d65c9" stroke="#1b1124" stroke-width="1.6"/>
+                    <polygon points="25,46 39,46 32,61" fill="#90e0ef" stroke="#1b1124" stroke-width="1.2"/>
+                    <polygon points="30,46 34,46 34.8,62 32,64 29.2,62" fill="#241b35"/>
+                    <circle cx="32" cy="53.5" r="2.6" fill="#ffbe0b" stroke="#1b1124" stroke-width="0.9"/>
+                    <circle cx="31.1" cy="53.2" r="0.65" fill="#1b1124"/><circle cx="32.9" cy="53.2" r="0.65" fill="#1b1124"/>
+                    <!-- Шея и скуластое лицо Киры -->
+                    <rect x="28" y="38" width="8" height="9" fill="#dba074" stroke="#1b1124" stroke-width="1.2"/>
+                    <path d="M20.5 24 Q32 16 43.5 24 L42 36.5 Q32 45.5 22 36.5 Z" fill="#f1c29b" stroke="#1b1124" stroke-width="1.6"/>
+                    <!-- Зачёсанные светлые волосы со штриховкой -->
+                    <path d="M18 28 Q17 13 32 12 Q47 13 46 28 L43 22 L36 20 L27 21 L21 23 Z" fill="#f4d35e" stroke="#1b1124" stroke-width="1.6"/>
+                    <path d="M23 17 L34 16 M25 20 L38 18.5" stroke="#b58328" stroke-width="1.2"/>
+                    <!-- Холодные голубые глаза и ухмылка -->
+                    <rect x="23.8" y="28.5" width="5.2" height="3.1" fill="#fff"/><rect x="25.6" y="28.5" width="2.4" height="3.1" fill="#3a86ff"/>
+                    <rect x="35" y="28.5" width="5.2" height="3.1" fill="#fff"/><rect x="36.4" y="28.5" width="2.4" height="3.1" fill="#3a86ff"/>
+                    <path d="M23.5 26.5 L29.5 27.6 M40.5 26.5 L34.5 27.6" stroke="#5c4738" stroke-width="1.5"/>
+                    <path d="M28 37.2 Q32.5 39 36.5 36.5" fill="none" stroke="#5c4738" stroke-width="1.4" stroke-linecap="round"/>
+                  </g>
                 </svg>
               </div>
               <div class="char-info">
-                <span class="char-name">КИРА</span>
-                <span class="char-stand">💣 KILLER QUEEN</span>
+                <span class="char-name">ЙОШИКАГЕ КИРА</span>
+                <span class="char-stand">Killer Queen • Взрывы</span>
               </div>
             </button>
 
             <!-- Пуччи -->
             <button id="btn-pick-pucci" class="char-btn pucci">
               <div class="char-avatar">
-                <svg viewBox="0 0 48 48">
-                  <path d="M13 38 L24 44 L35 38 L32 33 L16 33 Z" fill="#18181b" stroke="#eab308" stroke-width="1.5"/>
-                  <rect x="20" y="32" width="8" height="3.5" fill="#ffffff"/>
-                  <path d="M24 37 L24 43 M21.5 39.5 L26.5 39.5" stroke="#facc15" stroke-width="1.6"/>
-                  <circle cx="24" cy="23.5" r="11.5" fill="#9c6635" stroke="#1c1917" stroke-width="1.8"/>
-                  <path d="M12.5 21 C12.5 11, 35.5 11, 35.5 21 L32 18 L28 14 L24 18 L20 14 L16 18 Z" fill="#f8fafc" stroke="#1e293b" stroke-width="1.4"/>
-                  <circle cx="20" cy="23" r="1.6" fill="#7e22ce"/>
-                  <circle cx="28" cy="23" r="1.6" fill="#7e22ce"/>
-                  <path d="M17 20 L21 20.5 M27 20.5 L31 20" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
+                <svg viewBox="0 0 64 64">
+                  <defs>
+                    <clipPath id="clip-pucci"><circle cx="32" cy="32" r="27"/></clipPath>
+                    <radialGradient id="bg-pucci" cx="50%" cy="42%" r="60%">
+                      <stop offset="0%" stop-color="#27272a"/>
+                      <stop offset="100%" stop-color="#09090b"/>
+                    </radialGradient>
+                  </defs>
+                  <circle cx="32" cy="32" r="28" fill="url(#bg-pucci)" stroke="#fde047" stroke-width="2.2"/>
+                  <g clip-path="url(#clip-pucci)">
+                    <circle cx="32" cy="30" r="22" fill="none" stroke="rgba(74,222,128,0.45)" stroke-width="1.4" stroke-dasharray="4 3"/>
+                    <!-- Чёрная ряса священника, золотая кайма, белая колоратка и золотой крест -->
+                    <path d="M12 64 L18 46 L46 46 L52 64 Z" fill="#18181b" stroke="#000" stroke-width="1.6"/>
+                    <line x1="32" y1="47" x2="32" y2="64" stroke="#eab308" stroke-width="2.2"/>
+                    <rect x="26.5" y="43.5" width="11" height="4.2" fill="#ffffff" stroke="#18181b" stroke-width="1"/>
+                    <rect x="36.5" y="50" width="2.4" height="9.5" fill="#facc15"/>
+                    <rect x="34" y="52.8" width="7.4" height="2.4" fill="#facc15"/>
+                    <!-- Шея и смуглое лицо Пуччи -->
+                    <rect x="28" y="37" width="8" height="7" fill="#7c4d25" stroke="#1c1917" stroke-width="1.2"/>
+                    <path d="M20.5 23.5 Q32 16 43.5 23.5 L42 36 Q32 44.5 22 36 Z" fill="#9c6635" stroke="#1c1917" stroke-width="1.6"/>
+                    <!-- Белые волосы со ступенчатой чёлкой как в игре -->
+                    <path d="M18.5 27 Q18 12 32 11.5 Q46 12 45.5 27 L41 23 L36 18.5 L32 23.5 L28 18.5 L23 23 Z" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
+                    <!-- Характерные белые полосы-брови и усы Пуччи -->
+                    <path d="M23.5 26.5 L29.5 27.4 M40.5 26.5 L34.5 27.4 M27.5 34.5 L36.5 34.5" stroke="#ffffff" stroke-width="1.5"/>
+                    <!-- Фиолетовые глаза -->
+                    <rect x="24" y="28.5" width="5" height="3" fill="#fff"/><rect x="25.6" y="28.5" width="2.4" height="3" fill="#7e22ce"/>
+                    <rect x="35" y="28.5" width="5" height="3" fill="#fff"/><rect x="36.4" y="28.5" width="2.4" height="3" fill="#7e22ce"/>
+                    <line x1="29" y1="37.8" x2="35" y2="37.8" stroke="#3e1f14" stroke-width="1.3"/>
+                  </g>
                 </svg>
               </div>
               <div class="char-info">
-                <span class="char-name">ПУЧЧИ</span>
-                <span class="char-stand">✝ WHITESNAKE</span>
+                <span class="char-name">ЭНРИКО ПУЧЧИ</span>
+                <span class="char-stand">WS • C-Moon • MIH</span>
+              </div>
+            </button>
+
+            <!-- Дио Брандо -->
+            <button id="btn-pick-dio" class="char-btn dio">
+              <div class="char-avatar">
+                <svg viewBox="0 0 64 64">
+                  <defs>
+                    <clipPath id="clip-dio"><circle cx="32" cy="32" r="27"/></clipPath>
+                    <radialGradient id="bg-dio" cx="50%" cy="42%" r="60%">
+                      <stop offset="0%" stop-color="#713f12"/>
+                      <stop offset="100%" stop-color="#170d04"/>
+                    </radialGradient>
+                  </defs>
+                  <circle cx="32" cy="32" r="28" fill="url(#bg-dio)" stroke="#facc15" stroke-width="2.2"/>
+                  <g clip-path="url(#clip-dio)">
+                    <!-- Жёлтый пиджак Дио и чёрная водолазка -->
+                    <path d="M12 64 L18 46 L46 46 L52 64 Z" fill="#facc15" stroke="#140e1f" stroke-width="1.6"/>
+                    <polygon points="25,46 39,46 37,64 27,64" fill="#0f172a"/>
+                    <!-- Шея и лицо Дио -->
+                    <rect x="28" y="38" width="8" height="9" fill="#d4a373" stroke="#140e1f" stroke-width="1.2"/>
+                    <path d="M20.5 24 Q32 16 43.5 24 L42 36.5 Q32 45 22 36.5 Z" fill="#f2cfb2" stroke="#140e1f" stroke-width="1.6"/>
+                    <!-- Пышная золотая причёска Дио -->
+                    <path d="M16 32 L14 21 L20 13 L27 8 L33 12 L40 8 L46 15 L50 23 L46 32 L43 22 L21 22 Z" fill="#facc15" stroke="#140e1f" stroke-width="1.6"/>
+                    <path d="M24 14 Q32 10 40 14" fill="none" stroke="#fef9c3" stroke-width="1.4"/>
+                    <!-- Зелёная повязка и сердце на лбу -->
+                    <rect x="20" y="21.5" width="24" height="3.8" fill="#16a34a" stroke="#052e16" stroke-width="1.1"/>
+                    <path d="M32 25.5 L29 22.2 L32 23.2 L35 22.2 Z" fill="#4ade80"/>
+                    <!-- Хищные вампирские глаза и ухмылка -->
+                    <rect x="23.8" y="28.5" width="5.4" height="3.2" fill="#fff"/><rect x="25.6" y="28.5" width="2.6" height="3.2" fill="#dc2626"/>
+                    <rect x="34.8" y="28.5" width="5.4" height="3.2" fill="#fff"/><rect x="36.2" y="28.5" width="2.6" height="3.2" fill="#dc2626"/>
+                    <path d="M23.5 26.8 L29.5 28.4 M40.5 26.8 L34.5 28.4" stroke="#854d0e" stroke-width="1.6"/>
+                    <path d="M27.5 36.8 Q32 40 36.8 36" fill="none" stroke="#7c2d12" stroke-width="1.6" stroke-linecap="round"/>
+                  </g>
+                </svg>
+              </div>
+              <div class="char-info">
+                <span class="char-name">ДИО БРАНДО</span>
+                <span class="char-stand">The World • Время</span>
               </div>
             </button>
           </div>
@@ -691,21 +1549,21 @@
     </div>
   </div>
 
-    <script src="lobby-art.js"></script>
-  <script src="fighters.js"></script>
-  <script src="fighters-kira.js"></script>
-  <script src="fighters-pucci.js"></script>
-  <script src="combat.js"></script>
-  <script src="effects.js"></script>
-  <script src="sound.js"></script>
-  <script src="backgrounds.js"></script>
-  <script src="render.js"></script>
-  <script src="menu.js"></script>
-  <script src="net.js"></script>
-  <script src="game-actions.js"></script>
-  <script src="game-fighters.js"></script>
-  <script src="game-loop.js"></script>
-  <script src="patches.js"></script>
-
+  <script src="lobby-art.js"></script>
+  <script src="lobby-showcase.js?v=3"></script>
+  <script src="fighters.js?v=10"></script>
+  <script src="fighters-kira.js?v=10"></script>
+  <script src="fighters-pucci.js?v=10"></script>
+  <script src="fighters-dio.js?v=9"></script>
+  <script src="combat.js?v=10"></script>
+  <script src="effects.js?v=9"></script>
+  <script src="sound.js?v=11"></script>
+  <script src="backgrounds.js?v=8"></script>
+  <script src="render.js?v=10"></script>
+  <script src="menu.js?v=12"></script>
+  <script src="net.js?v=8"></script>
+  <script src="game-actions.js?v=10"></script>
+  <script src="game-fighters.js?v=10"></script>
+  <script src="game-loop.js?v=9"></script>
 </body>
 </html>

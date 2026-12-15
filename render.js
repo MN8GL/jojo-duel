@@ -1,5 +1,72 @@
 window.RENDER = {
   _tintCanvas: null,
+  _lastControlsSig: '',
+  _shadowPatched: false,
+  _bgGradCache: null,
+  _bgGradKey: '',
+
+  CHAR_THEMES: {
+    jolyne: {
+      name: 'ДЖОЛИН КУДЖО',
+      stand: 'STONE FREE',
+      c1: '#7dd3fc',
+      c2: '#38bdf8',
+      c3: '#d9ed92',
+      bg: 'rgba(8, 47, 73, 0.78)',
+      border: '#38bdf8'
+    },
+    kira: {
+      name: 'ЙОШИКАГЕ КИРА',
+      stand: 'KILLER QUEEN',
+      c1: '#fde047',
+      c2: '#ff70a6',
+      c3: '#c084fc',
+      bg: 'rgba(59, 7, 100, 0.78)',
+      border: '#ff70a6'
+    },
+    pucci: {
+      name: 'ЭНРИКО ПУЧЧИ',
+      stand: 'WHITESNAKE',
+      c1: '#ffffff',
+      c2: '#fde047',
+      c3: '#4ade80',
+      bg: 'rgba(24, 24, 27, 0.85)',
+      border: '#fde047'
+    },
+    dio: {
+      name: 'ДИО БРАНДО',
+      stand: 'THE WORLD',
+      c1: '#fef08a',
+      c2: '#facc15',
+      c3: '#22c55e',
+      bg: 'rgba(66, 32, 6, 0.85)',
+      border: '#facc15'
+    },
+    dummy: {
+      name: 'МАНЕКЕН',
+      stand: 'TRAINING TARGET',
+      c1: '#f8fafc',
+      c2: '#94a3b8',
+      c3: '#cbd5e1',
+      bg: 'rgba(30, 41, 59, 0.82)',
+      border: '#94a3b8'
+    }
+  },
+
+  ensurePerfOptimizations(ctx) {
+    if (this._shadowPatched || !ctx) return;
+    this._shadowPatched = true;
+    try {
+      Object.defineProperty(ctx, 'shadowBlur', {
+        get() { return 0; },
+        set(val) {
+          if (window.G && (G.vsIntroTimer || 0) > 0 && val > 0) {
+            ctx.shadowColor = ctx.shadowColor || 'rgba(0,0,0,0)';
+          }
+        }
+      });
+    } catch (e) {}
+  },
 
   getTintBuffer() {
     if (!this._tintCanvas) {
@@ -10,118 +77,993 @@ window.RENDER = {
     return this._tintCanvas;
   },
 
+  setIntroUiHidden(hide) {
+    const hud = document.getElementById('hud');
+    const ctrls = document.getElementById('controls');
+    if (hide) {
+      if (hud) hud.style.visibility = 'hidden';
+      if (ctrls) ctrls.style.visibility = 'hidden';
+    } else {
+      if (hud) hud.style.visibility = '';
+      if (ctrls) ctrls.style.visibility = '';
+    }
+  },
+
   buildControls(G, keys, acts) {
     const lp = document.getElementById('left-pad');
     const rp = document.getElementById('right-pad');
     if (!lp || !rp || !G.p1) return;
-    const { p1, charId } = G, s = p1.stand;
+
+    const s = G.p1.stand || {};
+    const actionLock = G.getActionLock ? G.getActionLock(G.p1) : 'none';
+    const sig = [
+      G.charId,
+      G.p1.pucciStage || 1,
+      s.active ? 1 : 0,
+      s.mode || 0,
+      s.mine ? 1 : 0,
+      s.bubble ? 1 : 0,
+      (G.p1.unravelCd || 0) > 0 ? 1 : 0,
+      (s.mineCd || 0) > 0 ? 1 : 0,
+      (s.bubbleCd || 0) > 0 ? 1 : 0,
+      (s.shaCd || 0) > 0 ? 1 : 0,
+      (s.btdLock || 0) > 0 ? 1 : 0,
+      (G.p1.hits || 0) >= (G.p1.ultReq || 10) ? 1 : 0,
+      (G.p1.wsRushCd || 0) > 0 ? 1 : 0,
+      (G.p1.wsDiscCd || 0) > 0 ? 1 : 0,
+      (G.p1.wsGunCd || 0) > 0 ? 1 : 0,
+      (G.p1.wsSleepCd || 0) > 0 ? 1 : 0,
+      (G.p1.cmoonGravCd || 0) > 0 ? 1 : 0,
+      (G.p1.cmoonFlyCd || 0) > 0 ? 1 : 0,
+      ((G.p1.mihTime || 0) >= 14 && (G.p1.mihDashCd || 0) <= 0) ? 1 : 0,
+      (G.p1.dioSignCd || 0) > 0 ? 1 : 0,
+      (G.p1.dioKickCd || 0) > 0 ? 1 : 0,
+      (G.p1.dioTsCd || 0) > 0 ? 1 : 0,
+      (G.isTimeStoppedBy && G.isTimeStoppedBy(G.p1)) ? 1 : 0,
+      G.p1.dioKnivesUsedThisTs ? 1 : 0,
+      (G.canDioBloodDrain && G.canDioBloodDrain(G.p1)) ? 1 : 0,
+      G.p1.dioHighForm ? 1 : 0,
+      (G.p1.roadRollerTrapped || 0) > 0 ? 1 : 0,
+      actionLock
+    ].join('|');
+
+    if (sig === this._lastControlsSig && lp.children.length > 0 && rp.children.length > 0) return;
+    this._lastControlsSig = sig;
+
+    const { p1, charId } = G;
     const bubbleMode = charId === 'kira' && s.bubble;
+    const pucciStage = p1.pucciStage || 1;
+    const canAct = (name) => (G.canPerformAction ? G.canPerformAction(p1, name) : true);
+    const blockLocked = bubbleMode || actionLock === 'btd' || actionLock === 'cc' || actionLock === 'mih_awaken' || actionLock === 'jolyne_ult' || actionLock === 'mih_dash' || actionLock === 'time_frozen' || actionLock === 'rr_trapped' || actionLock === 'dio_ult' || actionLock === 'dio_ability';
+    const ctrlRoot = document.getElementById('controls');
+    if (ctrlRoot) {
+      ctrlRoot.dataset.char = charId;
+      ctrlRoot.dataset.stage = String(pucciStage);
+    }
 
-    lp.innerHTML = bubbleMode
-      ? `<button class="btn" data-k="ArrowUp">▲ ВВЕРХ</button><button class="btn" data-k="ArrowDown">▼ ВНИЗ</button>`
-      : `<button class="btn" data-k="ArrowLeft">◀</button><button class="btn" data-k="ArrowRight">▶</button><button class="btn" data-act="jump">▲ ПРЫЖ</button><button class="btn" data-k="ArrowDown">🛡 БЛОК</button>`;
+    const mkBtn = ({ cls = '', attr = '', icon = '', label = '', key = '', disabled = false }) => (
+      `<button class="btn ${cls}" ${attr} ${disabled ? 'disabled' : ''}>` +
+        `${key ? `<span class="btn-key">${key}</span>` : ''}` +
+        `<span class="btn-icon">${icon}</span>` +
+        `<span class="btn-label">${label}</span>` +
+      `</button>`
+    );
 
-    let rightHtml = `<button class="btn" data-act="punch">${bubbleMode ? '💥 БАХ' : '👊 РУКА'}</button><button class="btn" data-act="kick">🦵 НОГА</button><button class="btn" data-act="item">📦 ВЕЩЬ</button>`;
+    // Группа 1: Основные боевые действия (без дублирования стрелок движения и прыжка)
+    const actionsRow = [
+      mkBtn({
+        cls: 'action-btn primary-act',
+        attr: 'data-act="kick"',
+        icon: '🦵',
+        label: 'НОГА',
+        key: 'K',
+        disabled: !canAct('kick')
+      }),
+      mkBtn({
+        cls: 'action-btn utility-act',
+        attr: 'data-k="ArrowDown"',
+        icon: '🛡',
+        label: 'БЛОК',
+        key: 'S',
+        disabled: blockLocked
+      }),
+      mkBtn({
+        cls: 'action-btn utility-act',
+        attr: 'data-act="item"',
+        icon: '📦',
+        label: 'ВЕЩЬ',
+        key: 'E',
+        disabled: !canAct('item')
+      })
+    ].join('');
+
+    lp.innerHTML =
+      `<div class="pad-header"><span class="pad-title">ДЕЙСТВИЯ</span></div>` +
+      `<div class="pad-row">${actionsRow}</div>`;
+
+    // Группа 2: Способности (рука, стенд, скиллы и ульта)
+    const punchBtn = mkBtn({
+      cls: `skill-btn punch-skill ${bubbleMode ? 'detonate' : ''}`,
+      attr: 'data-act="punch"',
+      icon: bubbleMode ? '💥' : '👊',
+      label: bubbleMode ? 'БАХ' : 'РУКА',
+      key: 'J',
+      disabled: !canAct('punch')
+    });
+
+    let standTag = 'STONE FREE';
+    let skillsBtns = [];
 
     if (charId === 'jolyne') {
-      rightHtml += `<button class="btn stand ${s.active ? 'stand-on' : ''}" data-act="st1">${s.active ? '✖ ОТЗОВ' : '★ СТЕНД'}</button><button class="btn" data-act="sp1" ${!s.active ? 'disabled' : ''}>~ ДУШИТЬ</button><button class="btn" data-act="sp2" ${p1.unravelCd > 0 ? 'disabled' : ''}>🌀 НИТИ</button><button class="btn ${p1.hits >= p1.ultReq ? 'ult-ready' : ''}" data-act="ult" ${p1.hits < p1.ultReq ? 'disabled' : ''}>⚡ УЛЬТА</button>`;
+      standTag = 'STONE FREE';
+      skillsBtns = [
+        punchBtn,
+        mkBtn({
+          cls: `skill-btn stand-skill stand ${s.active ? 'stand-on' : ''}`,
+          attr: 'data-act="st1"',
+          icon: s.active ? '✖' : '★',
+          label: s.active ? 'ОТЗОВ' : 'СТЕНД',
+          key: 'Q',
+          disabled: !canAct('st1')
+        }),
+        mkBtn({
+          cls: 'skill-btn',
+          attr: 'data-act="sp1"',
+          icon: '🧵',
+          label: 'ДУШИТЬ',
+          key: 'U',
+          disabled: !s.active || !canAct('sp1')
+        }),
+        mkBtn({
+          cls: 'skill-btn',
+          attr: 'data-act="sp2"',
+          icon: '🌀',
+          label: 'НИТИ',
+          key: 'I',
+          disabled: p1.unravelCd > 0 || !canAct('sp2')
+        }),
+        mkBtn({
+          cls: `skill-btn ult-skill ${p1.hits >= p1.ultReq && canAct('ult') ? 'ult-ready' : ''}`,
+          attr: 'data-act="ult"',
+          icon: '⚡',
+          label: 'УЛЬТА',
+          key: 'O/R',
+          disabled: p1.hits < p1.ultReq || !canAct('ult')
+        })
+      ];
     } else if (charId === 'kira') {
+      standTag = 'KILLER QUEEN';
       const m1 = s.active && s.mode === 1, m2 = s.active && s.mode === 2;
-      rightHtml += `<button class="btn kira-m ${m1 ? 'stand-on' : ''}" data-act="st1" ${m2 || s.btdLock > 0 ? 'disabled' : ''}>${m1 ? '✖ ОТЗОВ' : '🐱 РЕЖ 1'}</button><button class="btn ${s.mine ? 'detonate' : ''}" data-act="sp1" ${!m1 || (!s.mine && s.mineCd > 0) ? 'disabled' : ''}>${s.mine ? '💥 ВЗРЫВ' : '💣 МИНА'}</button><button class="btn" data-act="sp2" ${!m1 || s.bubbleCd > 0 || s.bubble ? 'disabled' : ''}>O ПУЗЫРЬ</button><button class="btn kira-m ${m2 ? 'stand-on' : ''}" data-act="st2" ${m1 || s.shaCd > 0 || s.btdLock > 0 ? 'disabled' : ''}>${m2 ? '✖ ОТЗОВ' : '💣 ТАНК'}</button><button class="btn ${p1.hits >= p1.ultReq ? 'ult-ready' : ''}" data-act="ult" ${p1.hits < p1.ultReq ? 'disabled' : ''}>⏳ BTD</button>`;
+      skillsBtns = [
+        punchBtn,
+        mkBtn({
+          cls: `skill-btn stand-skill kira-m ${m1 ? 'stand-on' : ''}`,
+          attr: 'data-act="st1"',
+          icon: m1 ? '✖' : '🐱',
+          label: m1 ? 'ОТЗОВ' : 'РЕЖ 1',
+          key: 'Q',
+          disabled: m2 || s.btdLock > 0 || !canAct('st1')
+        }),
+        mkBtn({
+          cls: `skill-btn ${s.mine ? 'detonate' : ''}`,
+          attr: 'data-act="sp1"',
+          icon: s.mine ? '💥' : '💣',
+          label: s.mine ? 'ВЗРЫВ' : 'МИНА',
+          key: 'U',
+          disabled: !m1 || (!s.mine && s.mineCd > 0) || !canAct('sp1')
+        }),
+        mkBtn({
+          cls: 'skill-btn',
+          attr: 'data-act="sp2"',
+          icon: '🟢',
+          label: 'ПУЗЫРЬ',
+          key: 'I',
+          disabled: !m1 || s.bubbleCd > 0 || s.bubble || !canAct('sp2')
+        }),
+        mkBtn({
+          cls: `skill-btn stand-skill kira-m ${m2 ? 'stand-on' : ''}`,
+          attr: 'data-act="st2"',
+          icon: m2 ? '✖' : '💣',
+          label: m2 ? 'ОТЗОВ' : 'ТАНК',
+          key: 'X',
+          disabled: m1 || s.shaCd > 0 || s.btdLock > 0 || !canAct('st2')
+        }),
+        mkBtn({
+          cls: `skill-btn ult-skill ${p1.hits >= p1.ultReq && canAct('ult') ? 'ult-ready' : ''}`,
+          attr: 'data-act="ult"',
+          icon: '⏳',
+          label: 'BTD',
+          key: 'O/R',
+          disabled: p1.hits < p1.ultReq || !canAct('ult')
+        })
+      ];
+    } else if (charId === 'dio') {
+      const dioInTs = Boolean(G.isTimeStoppedBy && G.isTimeStoppedBy(p1));
+      const bloodReady = Boolean(G.canDioBloodDrain && G.canDioBloodDrain(p1));
+      const ultReady = (bloodReady || p1.hits >= p1.ultReq) && canAct('ult');
+      standTag = dioInTs ? 'ZA WARUDO!' : (p1.dioHighForm ? 'HIGH DIO • TW' : 'THE WORLD');
+      skillsBtns = [
+        punchBtn,
+        mkBtn({
+          cls: `skill-btn stand-skill stand ${s.active ? 'stand-on' : ''}`,
+          attr: 'data-act="st1"',
+          icon: s.active ? '✖' : '★',
+          label: s.active ? 'ОТЗОВ' : 'TW',
+          key: 'Q',
+          disabled: !canAct('st1')
+        }),
+        mkBtn({
+          cls: `skill-btn stand-skill ${dioInTs ? 'stand-on' : ''}`,
+          attr: 'data-act="st2"',
+          icon: '⏱',
+          label: 'ОВ',
+          key: 'X',
+          disabled: !(G.canDioUseTimeStop ? G.canDioUseTimeStop(p1) : ((p1.dioTsCd || 0) <= 0 && !(G.timeStop && G.timeStop.active) && canAct('st2')))
+        }),
+        mkBtn({
+          cls: 'skill-btn',
+          attr: 'data-act="sp1"',
+          icon: dioInTs ? '🔪' : '🛑',
+          label: dioInTs ? 'НОЖИ' : 'ЗНАК',
+          key: 'U',
+          disabled: !(G.canDioUseStandSkill ? G.canDioUseStandSkill(p1, 'sp1') : (s.active && canAct('sp1')))
+        }),
+        mkBtn({
+          cls: 'skill-btn',
+          attr: 'data-act="sp2"',
+          icon: dioInTs ? '💥' : '🦶',
+          label: dioInTs ? 'ШКВАЛ' : 'КИК',
+          key: 'I',
+          disabled: !(G.canDioUseStandSkill ? G.canDioUseStandSkill(p1, 'sp2') : (s.active && canAct('sp2')))
+        }),
+        mkBtn({
+          cls: `skill-btn ult-skill ${ultReady ? 'ult-ready' : ''}`,
+          attr: 'data-act="ult"',
+          icon: bloodReady ? '🩸' : '🚜',
+          label: bloodReady ? 'КРОВЬ' : 'ROLLER',
+          key: 'O/R',
+          disabled: (!bloodReady && p1.hits < p1.ultReq) || !canAct('ult')
+        })
+      ];
     } else {
-      const st = p1.pucciStage || 1;
-      if (st === 1) {
-        rightHtml += `<button class="btn stand ${s.active ? 'stand-on' : ''}" data-act="st1">${s.active ? '✖ ОТЗОВ' : '✝ WS'}</button>`;
-        rightHtml += `<button class="btn" data-act="st2" ${!s.active || (p1.wsRushCd || 0) > 0 ? 'disabled' : ''}>⚡ ПОДЛЁТ</button>`;
-        rightHtml += `<button class="btn" data-act="sp1" ${!s.active || (p1.wsDiscCd || 0) > 0 ? 'disabled' : ''}>💿 ДИСК</button>`;
-        rightHtml += `<button class="btn" data-act="sp2" ${!s.active || (p1.wsGunCd || 0) > 0 ? 'disabled' : ''}>🔫 ОГОНЬ</button>`;
-        rightHtml += `<button class="btn ${p1.hits >= p1.ultReq && (p1.wsSleepCd || 0) <= 0 ? 'ult-ready' : ''}" data-act="ult" ${p1.hits < p1.ultReq || (p1.wsSleepCd || 0) > 0 ? 'disabled' : ''}>💤 СОН</button>`;
-      } else if (st === 2) {
-        rightHtml += `<button class="btn stand ${s.active ? 'stand-on' : ''}" data-act="st1">${s.active ? '✖ ОТЗОВ' : '🌑 C-MOON'}</button>`;
-        rightHtml += `<button class="btn" data-act="sp1" ${!s.active || (p1.cmoonGravCd || 0) > 0 ? 'disabled' : ''}>🌀 ГРАВИ</button>`;
-        rightHtml += `<button class="btn" data-act="sp2" ${!s.active || (p1.cmoonFlyCd || 0) > 0 ? 'disabled' : ''}>🕊 ПОЛЁТ</button>`;
-        rightHtml += `<button class="btn ${p1.hits >= p1.ultReq ? 'ult-ready' : ''}" data-act="ult" ${p1.hits < p1.ultReq ? 'disabled' : ''}>💥 УДАР</button>`;
+      if (pucciStage === 1) {
+        standTag = 'WHITESNAKE';
+        skillsBtns = [
+          punchBtn,
+          mkBtn({
+            cls: `skill-btn stand-skill stand ${s.active ? 'stand-on' : ''}`,
+            attr: 'data-act="st1"',
+            icon: s.active ? '✖' : '✝',
+            label: s.active ? 'ОТЗОВ' : 'WS',
+            key: 'Q',
+            disabled: !canAct('st1')
+          }),
+          mkBtn({
+            cls: 'skill-btn',
+            attr: 'data-act="st2"',
+            icon: '⚡',
+            label: 'ПОДЛЁТ',
+            key: 'X',
+            disabled: !s.active || (p1.wsRushCd || 0) > 0 || !canAct('st2')
+          }),
+          mkBtn({
+            cls: 'skill-btn',
+            attr: 'data-act="sp1"',
+            icon: '💿',
+            label: 'ДИСК',
+            key: 'U',
+            disabled: !s.active || (p1.wsDiscCd || 0) > 0 || !canAct('sp1')
+          }),
+          mkBtn({
+            cls: 'skill-btn',
+            attr: 'data-act="sp2"',
+            icon: '🔫',
+            label: 'ОГОНЬ',
+            key: 'I',
+            disabled: !s.active || (p1.wsGunCd || 0) > 0 || !canAct('sp2')
+          }),
+          mkBtn({
+            cls: `skill-btn ult-skill ${p1.hits >= p1.ultReq && (p1.wsSleepCd || 0) <= 0 && canAct('ult') ? 'ult-ready' : ''}`,
+            attr: 'data-act="ult"',
+            icon: '💤',
+            label: 'СОН',
+            key: 'O/R',
+            disabled: p1.hits < p1.ultReq || (p1.wsSleepCd || 0) > 0 || !canAct('ult')
+          })
+        ];
+      } else if (pucciStage === 2) {
+        standTag = 'C-MOON';
+        skillsBtns = [
+          punchBtn,
+          mkBtn({
+            cls: `skill-btn stand-skill stand ${s.active ? 'stand-on' : ''}`,
+            attr: 'data-act="st1"',
+            icon: s.active ? '✖' : '🌑',
+            label: s.active ? 'ОТЗОВ' : 'C-MOON',
+            key: 'Q',
+            disabled: !canAct('st1')
+          }),
+          mkBtn({
+            cls: 'skill-btn',
+            attr: 'data-act="sp1"',
+            icon: '🌀',
+            label: 'ГРАВИ',
+            key: 'U',
+            disabled: !s.active || (p1.cmoonGravCd || 0) > 0 || !canAct('sp1')
+          }),
+          mkBtn({
+            cls: 'skill-btn',
+            attr: 'data-act="sp2"',
+            icon: '🕊',
+            label: 'ПОЛЁТ',
+            key: 'I',
+            disabled: !s.active || (p1.cmoonFlyCd || 0) > 0 || !canAct('sp2')
+          }),
+          mkBtn({
+            cls: `skill-btn ult-skill ${p1.hits >= p1.ultReq && canAct('ult') ? 'ult-ready' : ''}`,
+            attr: 'data-act="ult"',
+            icon: '💥',
+            label: 'УДАР',
+            key: 'O/R',
+            disabled: p1.hits < p1.ultReq || !canAct('ult')
+          })
+        ];
       } else {
+        standTag = 'MADE IN HEAVEN';
         const canDash = (p1.mihTime || 0) >= 14 && (p1.mihDashCd || 0) <= 0;
-        rightHtml += `<button class="btn ${canDash ? 'ult-ready' : ''}" data-act="sp1" ${!canDash ? 'disabled' : ''}>➡ ГОРИЗ [U]</button>`;
-        rightHtml += `<button class="btn ${canDash ? 'ult-ready' : ''}" data-act="sp2" ${!canDash ? 'disabled' : ''}>⬆ ВЕРТ [I]</button>`;
-        rightHtml += `<button class="btn ${canDash ? 'ult-ready' : ''}" data-act="st2" ${!canDash ? 'disabled' : ''}>↗ ДИАГ [X]</button>`;
+        skillsBtns = [
+          punchBtn,
+          mkBtn({
+            cls: `skill-btn ${canDash && canAct('sp1') ? 'ult-ready' : ''}`,
+            attr: 'data-act="sp1"',
+            icon: '➡',
+            label: 'ГОРИЗ',
+            key: 'U',
+            disabled: !canDash || !canAct('sp1')
+          }),
+          mkBtn({
+            cls: `skill-btn ${canDash && canAct('sp2') ? 'ult-ready' : ''}`,
+            attr: 'data-act="sp2"',
+            icon: '⬆',
+            label: 'ВЕРТ',
+            key: 'I',
+            disabled: !canDash || !canAct('sp2')
+          }),
+          mkBtn({
+            cls: `skill-btn ${canDash && canAct('st2') ? 'ult-ready' : ''}`,
+            attr: 'data-act="st2"',
+            icon: '↗',
+            label: 'ДИАГ',
+            key: 'X',
+            disabled: !canDash || !canAct('st2')
+          })
+        ];
       }
     }
-    rp.innerHTML = rightHtml;
+
+    rp.innerHTML =
+      `<div class="pad-header pad-header-skills"><span class="pad-title">★ СПОСОБНОСТИ</span><span class="pad-stand-tag">${standTag}</span></div>` +
+      `<div class="pad-row">${skillsBtns.join('')}</div>`;
 
     document.querySelectorAll('#controls .btn').forEach(btn => {
       const k = btn.dataset.k, act = btn.dataset.act;
       const down = e => {
+        if (btn.disabled) return;
         e.preventDefault(); btn.classList.add('pressed');
         if (k) keys[k] = true;
-        if (act && acts[act]) acts[act]();
+        if (act && acts[act] && (G.vsIntroTimer || 0) <= 0) acts[act]();
       };
       const up = e => { e.preventDefault(); btn.classList.remove('pressed'); if (k) keys[k] = false; };
       btn.addEventListener('pointerdown', down); btn.addEventListener('pointerup', up); btn.addEventListener('pointerleave', up);
     });
   },
 
+  drawWorldSHAs(ctx, G, W, H, groundY, curScale) {
+    if (!G || !G.p1 || !G.enemy || !window.FIGHTERS || !FIGHTERS.drawSHA) return;
+    const gDir = G.gravityDir || 0;
+    const layout = G.getGravityLayout ? G.getGravityLayout(W, H) : {
+      leftWallX: Math.max(56, Math.round(W * 0.18)),
+      rightWallX: Math.min(W - 56, Math.round(W * 0.82)),
+      minWallY: 80,
+      maxWallY: groundY - 16
+    };
+
+    [G.p1, G.enemy].forEach((owner) => {
+      const sha = owner && owner.stand && owner.stand.sha;
+      if (!sha || !sha.active) return;
+
+      ctx.save();
+      if (gDir !== 0) {
+        const wallX = gDir === -1 ? layout.leftWallX : layout.rightWallX;
+        const drawY = Math.max(layout.minWallY, Math.min(layout.maxWallY, sha.y || groundY));
+        ctx.translate(wallX, drawY);
+        ctx.rotate(-G.currentTilt);
+        FIGHTERS.drawSHA(ctx, { ...sha, x: 0, y: 0, facing: sha.facing * (-gDir) });
+      } else {
+        FIGHTERS.drawSHA(ctx, { ...sha, y: groundY });
+      }
+      ctx.restore();
+    });
+  },
+
+  drawGravityArenaFrame(ctx, W, H, G, layout, tiltAbs) {
+    const gDir = G.gravityDir || (G.currentTilt >= 0 ? 1 : -1);
+    const isMorioh = window.BACKGROUNDS && BACKGROUNDS.current === 'morioh';
+    const wallTopY = Math.round(layout.minWallY - 260);
+    const wallBotY = Math.round(layout.maxWallY + 260);
+    const spanY = wallBotY - wallTopY;
+    const activeWallX = gDir === -1 ? layout.leftWallX : layout.rightWallX;
+    const ceilWallX = gDir === -1 ? layout.rightWallX : layout.leftWallX;
+    const floorDepth = 260;
+    const t = Date.now() * 0.004;
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, tiltAbs * 1.25);
+
+    // 1. Атмосферная глубина и лёгкое изумрудное свечение C-Moon по направлению гравитации
+    const atmoGrad = ctx.createLinearGradient(ceilWallX, 0, activeWallX, 0);
+    atmoGrad.addColorStop(0, 'rgba(5, 16, 28, 0.28)');
+    atmoGrad.addColorStop(0.65, 'rgba(16, 185, 129, 0.05)');
+    atmoGrad.addColorStop(1, 'rgba(74, 222, 128, 0.16)');
+    ctx.fillStyle = atmoGrad;
+    ctx.fillRect(Math.min(leftWallXSafe(layout), rightWallXSafe(layout)), wallTopY, Math.abs(layout.rightWallX - layout.leftWallX), spanY);
+
+    // Лёгкие потоки гравитационной пыли, тянущиеся к новой поверхности пола
+    ctx.strokeStyle = 'rgba(74, 222, 128, 0.24)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 12; i++) {
+      const sy = layout.minWallY + ((i * 73) % Math.max(120, layout.maxWallY - layout.minWallY));
+      const prog = ((t * 0.85 + i * 0.23) % 1);
+      const sx = ceilWallX + (activeWallX - ceilWallX) * prog;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - gDir * 24, sy);
+      ctx.stroke();
+    }
+
+    // 2. Пропорциональный архитектурный пол на активной стороне (компактная полоса, не перекрывает арену)
+    const floorX = gDir === -1 ? activeWallX - floorDepth : activeWallX;
+    const deckGrad = ctx.createLinearGradient(activeWallX, 0, activeWallX + gDir * floorDepth, 0);
+    if (isMorioh) {
+      deckGrad.addColorStop(0, '#3b1d5e');
+      deckGrad.addColorStop(0.28, '#23113d');
+      deckGrad.addColorStop(1, '#090614');
+    } else {
+      deckGrad.addColorStop(0, '#1e293b');
+      deckGrad.addColorStop(0.28, '#0f172a');
+      deckGrad.addColorStop(1, '#050814');
+    }
+    ctx.fillStyle = deckGrad;
+    ctx.fillRect(floorX, wallTopY, floorDepth, spanY);
+
+    // Архитектурные плиты и линии перспективы для визуальной глубины новой поверхности
+    ctx.strokeStyle = isMorioh ? 'rgba(253, 224, 71, 0.16)' : 'rgba(56, 189, 248, 0.18)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let py = wallTopY; py <= wallBotY; py += 58) {
+      ctx.moveTo(activeWallX, py);
+      ctx.lineTo(activeWallX + gDir * floorDepth, py + (py - (layout.midY || H * 0.5)) * 0.14);
+    }
+    // Продольные полосы глубины
+    [22, 54, 96].forEach((d) => {
+      ctx.moveTo(activeWallX + gDir * d, wallTopY);
+      ctx.lineTo(activeWallX + gDir * d, wallBotY);
+    });
+    ctx.stroke();
+
+    // Аккуратный светящийся кант нового пола + направляющие метки гравитации
+    const edgeCol = (G.gravityDir || 0) !== 0 ? '#4ade80' : '#38bdf8';
+    ctx.strokeStyle = edgeCol;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(activeWallX, wallTopY);
+    ctx.lineTo(activeWallX, wallBotY);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(activeWallX + gDir * 3.5, wallTopY);
+    ctx.lineTo(activeWallX + gDir * 3.5, wallBotY);
+    ctx.stroke();
+
+    // Деликатная верхняя граница арены (чтобы не съедать полезный обзор)
+    const ceilGrad = ctx.createLinearGradient(ceilWallX, 0, ceilWallX - gDir * 140, 0);
+    ceilGrad.addColorStop(0, 'rgba(15, 23, 42, 0.65)');
+    ceilGrad.addColorStop(1, 'rgba(7, 11, 25, 0.95)');
+    ctx.fillStyle = ceilGrad;
+    ctx.fillRect(gDir === -1 ? ceilWallX : ceilWallX - 140, wallTopY, 140, spanY);
+
+    ctx.strokeStyle = 'rgba(74, 222, 128, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ceilWallX, wallTopY);
+    ctx.lineTo(ceilWallX, wallBotY);
+    ctx.stroke();
+
+    ctx.restore();
+
+    function leftWallXSafe(l) { return l.leftWallX; }
+    function rightWallXSafe(l) { return l.rightWallX; }
+  },
+
+  drawVsIntro(ctx, W, H, G) {
+    const rem = G.vsIntroTimer;
+    const elapsed = 3.0 - rem;
+    const ease = 1 - Math.pow(1 - Math.min(1, elapsed / 0.35), 3);
+    const fadeOut = rem < 0.35 ? (rem / 0.35) : 1;
+
+    const t1 = this.CHAR_THEMES[G.p1.charId] || this.CHAR_THEMES.jolyne;
+    const t2 = G.gameMode === 'dummy' ? this.CHAR_THEMES.dummy : (this.CHAR_THEMES[G.enemy.charId] || this.CHAR_THEMES.kira);
+
+    ctx.save();
+    ctx.globalAlpha = fadeOut;
+    ctx.fillStyle = 'rgba(8, 11, 22, 0.9)';
+    ctx.fillRect(0, 0, W, H);
+
+    const gL = ctx.createRadialGradient(W * 0.25, H * 0.5, 10, W * 0.25, H * 0.5, H * 0.58);
+    gL.addColorStop(0, t1.bg);
+    gL.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gL;
+    ctx.fillRect(0, 0, W, H);
+
+    const gR = ctx.createRadialGradient(W * 0.75, H * 0.5, 10, W * 0.75, H * 0.5, H * 0.58);
+    gR.addColorStop(0, t2.bg);
+    gR.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gR;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.53, 0);
+    ctx.lineTo(W * 0.47, H);
+    ctx.stroke();
+
+    const drawHeroShowcase = (fighter, targetX, baseY, facingDir) => {
+      if (!window.FIGHTERS) return;
+      const fake = {
+        ...fighter,
+        x: 0, y: 0, facing: facingDir, onGround: false, anim: 'idle',
+        unravel: 0, flash: 0, blocking: false, item: null,
+        pucciStage: fighter.pucciStage || 1,
+        stand: { ...(fighter.stand || {}), active: true, mode: 1, anim: 'idle', remoteActive: false, bubble: null }
+      };
+      const sc = Math.max(1.3, Math.min(2.0, H / 390));
+      ctx.save();
+      ctx.translate(targetX, baseY);
+      ctx.scale(sc, sc);
+      if (fake.charId === 'kira') {
+        if (FIGHTERS.drawKillerQueen) FIGHTERS.drawKillerQueen(ctx, fake);
+        if (FIGHTERS.drawKira) FIGHTERS.drawKira(ctx, fake, 0);
+      } else if (fake.charId === 'pucci') {
+        if (FIGHTERS.drawPucciStand) FIGHTERS.drawPucciStand(ctx, fake);
+        if (FIGHTERS.drawPucci) FIGHTERS.drawPucci(ctx, fake);
+      } else if (fake.charId === 'dio') {
+        if (FIGHTERS.drawTheWorld) FIGHTERS.drawTheWorld(ctx, fake);
+        if (FIGHTERS.drawDio) FIGHTERS.drawDio(ctx, fake);
+      } else {
+        if (FIGHTERS.drawStoneFree) FIGHTERS.drawStoneFree(ctx, fake);
+        if (FIGHTERS.drawJolyne) FIGHTERS.drawJolyne(ctx, fake);
+      }
+      ctx.restore();
+    };
+
+    drawHeroShowcase(G.p1, (W * 0.25) - (1 - ease) * 260, Math.round(H * 0.72), 1);
+    drawHeroShowcase(G.enemy, (W * 0.75) + (1 - ease) * 260, Math.round(H * 0.72), -1);
+
+    const drawStylizedName = (theme, cx, cy, slideOffset) => {
+      ctx.save();
+      ctx.translate(cx + slideOffset, cy);
+
+      const fontSize = Math.max(24, Math.min(38, Math.round(W * 0.03)));
+      ctx.font = `italic 900 ${fontSize}px sans-serif`;
+      const textW = ctx.measureText(theme.name).width;
+      const boxW = textW + 46;
+      const boxH = fontSize + 34;
+
+      ctx.beginPath();
+      ctx.moveTo(-boxW * 0.5 + 14, -boxH * 0.5);
+      ctx.lineTo(boxW * 0.5 + 14, -boxH * 0.5);
+      ctx.lineTo(boxW * 0.5 - 14, boxH * 0.5);
+      ctx.lineTo(-boxW * 0.5 - 14, boxH * 0.5);
+      ctx.closePath();
+
+      ctx.fillStyle = theme.bg;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = theme.border;
+      ctx.stroke();
+
+      const tGrad = ctx.createLinearGradient(-textW * 0.5, -fontSize * 0.5, textW * 0.5, fontSize * 0.5);
+      tGrad.addColorStop(0, theme.c1);
+      tGrad.addColorStop(0.55, theme.c2);
+      tGrad.addColorStop(1, theme.c3);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#090d16';
+      ctx.strokeText(theme.name, 0, -5);
+      ctx.fillStyle = tGrad;
+      ctx.fillText(theme.name, 0, -5);
+
+      ctx.font = `800 ${Math.max(11, Math.round(fontSize * 0.38))}px sans-serif`;
+      ctx.fillStyle = theme.c1;
+      ctx.fillText(`★ ${theme.stand} ★`, 0, fontSize * 0.52);
+
+      ctx.restore();
+    };
+
+    const bannerY = Math.round(H * 0.85);
+    drawStylizedName(t1, W * 0.25, bannerY, -(1 - ease) * 180);
+    drawStylizedName(t2, W * 0.75, bannerY, (1 - ease) * 180);
+
+    ctx.save();
+    ctx.translate(W * 0.5, H * 0.48);
+    const pulse = 1 + Math.sin(elapsed * 8) * 0.06;
+    ctx.scale(pulse, pulse);
+    ctx.font = 'italic 900 62px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 9;
+    ctx.strokeText('VS', 0, 0);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('VS', 0, 0);
+    ctx.restore();
+
+    ctx.restore();
+  },
+
+  drawItemModel(ctx, type, cx, cy, opts = {}) {
+    const rot = opts.rot || 0;
+    const scale = opts.scale || 1;
+    const showShadow = Boolean(opts.shadow);
+
+    ctx.save();
+    if (showShadow) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.beginPath();
+      if (type === 'crate') {
+        ctx.ellipse(cx + 2, cy + 18 * scale, 22 * scale, 5.5 * scale, 0, 0, Math.PI * 2);
+      } else {
+        ctx.ellipse(cx + 1, cy + 7.5 * scale, 14 * scale, 3.6 * scale, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+
+    if (opts.motionBlur && type === 'brick') {
+      const vx = opts.vx || 0;
+      const vy = opts.vy || 0;
+      const spd = Math.hypot(vx, vy);
+      if (spd > 200) {
+        const dx = (vx / spd) * 26;
+        const dy = (vy / spd) * 26;
+        const trail = ctx.createLinearGradient(cx, cy, cx - dx, cy - dy);
+        trail.addColorStop(0, 'rgba(224, 122, 95, 0.45)');
+        trail.addColorStop(1, 'rgba(224, 122, 95, 0)');
+        ctx.strokeStyle = trail;
+        ctx.lineWidth = 9 * scale;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx - dx, cy - dy);
+        ctx.stroke();
+      }
+    }
+
+    ctx.translate(cx, cy);
+    if (rot) ctx.rotate(rot);
+    if (scale !== 1) ctx.scale(scale, scale);
+
+    if (type === 'crate') {
+      // Объёмный 3D-деревянный ящик: верхняя грань, правый срез, передняя рама, доски, диагональная рейка, гвозди и сколы
+      const w = 32;
+      const h = 30;
+      const hw = w * 0.5;
+      const hh = h * 0.5;
+      const dX = 6;
+      const dY = -5.5;
+
+      // Верхняя 3D-грань
+      const topGrad = ctx.createLinearGradient(-hw, -hh + dY, hw + dX, -hh);
+      topGrad.addColorStop(0, '#e3b06b');
+      topGrad.addColorStop(1, '#c48947');
+      ctx.fillStyle = topGrad;
+      ctx.strokeStyle = '#3b210d';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-hw, -hh);
+      ctx.lineTo(-hw + dX, -hh + dY);
+      ctx.lineTo(hw + dX, -hh + dY);
+      ctx.lineTo(hw, -hh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Швы досок на верхней грани
+      ctx.strokeStyle = 'rgba(59, 33, 13, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-hw + dX * 0.45, -hh + dY * 0.45);
+      ctx.lineTo(hw + dX * 0.45, -hh + dY * 0.45);
+      ctx.stroke();
+
+      // Правая боковая 3D-грань (в тени)
+      const sideGrad = ctx.createLinearGradient(hw, -hh, hw + dX, hh);
+      sideGrad.addColorStop(0, '#8c5323');
+      sideGrad.addColorStop(1, '#633814');
+      ctx.fillStyle = sideGrad;
+      ctx.strokeStyle = '#3b210d';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(hw, -hh);
+      ctx.lineTo(hw + dX, -hh + dY);
+      ctx.lineTo(hw + dX, hh + dY);
+      ctx.lineTo(hw, hh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Передняя грань: основа с горизонтальными досками
+      const frontGrad = ctx.createLinearGradient(-hw, -hh, hw, hh);
+      frontGrad.addColorStop(0, '#c98e4e');
+      frontGrad.addColorStop(0.5, '#b27438');
+      frontGrad.addColorStop(1, '#8f5926');
+      ctx.fillStyle = frontGrad;
+      ctx.fillRect(-hw, -hh, w, h);
+
+      // Горизонтальные стыки досок и текстура древесины
+      ctx.strokeStyle = 'rgba(59, 33, 13, 0.58)';
+      ctx.lineWidth = 1.1;
+      [-5, 5].forEach((py) => {
+        ctx.beginPath();
+        ctx.moveTo(-hw + 3, py);
+        ctx.lineTo(hw - 3, py);
+        ctx.stroke();
+      });
+
+      // Тонкие волокна дерева
+      ctx.strokeStyle = 'rgba(74, 43, 19, 0.34)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(-hw + 4, -9); ctx.quadraticCurveTo(0, -10.5, hw - 4, -8.5);
+      ctx.moveTo(-hw + 4, 0.5); ctx.quadraticCurveTo(-2, 2.2, hw - 4, -0.5);
+      ctx.moveTo(-hw + 4, 9.5); ctx.quadraticCurveTo(3, 8, hw - 4, 10.2);
+      ctx.stroke();
+
+      // Диагональная усиливающая доска
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-hw + 3.5, -hh + 3.5, w - 7, h - 7);
+      ctx.clip();
+      ctx.strokeStyle = '#9a6029';
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.moveTo(-hw + 2, hh - 2);
+      ctx.lineTo(hw - 2, -hh + 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#d8a15d';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-hw + 1, hh - 4.8);
+      ctx.lineTo(hw - 4.8, -hh + 1);
+      ctx.stroke();
+      ctx.strokeStyle = '#4a2b13';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-hw + 4.8, hh - 1);
+      ctx.lineTo(hw - 1, -hh + 4.8);
+      ctx.stroke();
+      ctx.restore();
+
+      // Наружная деревянная рама
+      ctx.strokeStyle = '#c88d4c';
+      ctx.lineWidth = 3.4;
+      ctx.strokeRect(-hw + 1.8, -hh + 1.8, w - 3.6, h - 3.6);
+
+      // Контур, лёгкая потёртость внизу и небольшой скол угла
+      ctx.fillStyle = 'rgba(42, 22, 8, 0.25)';
+      ctx.fillRect(-hw + 1, hh - 5, w - 2, 4);
+      ctx.strokeStyle = '#3b210d';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-hw, -hh, w, h);
+
+      // Металлические уголки и шляпки гвоздей
+      const nails = [
+        [-hw + 3.2, -hh + 3.2],
+        [hw - 3.2, -hh + 3.2],
+        [-hw + 3.2, hh - 3.2],
+        [hw - 3.2, hh - 3.2]
+      ];
+      nails.forEach(([nx, ny]) => {
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.arc(nx, ny, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(nx - 0.5, ny - 0.6, 0.8, 0.8);
+      });
+
+      // Небольшая трещина для естественности
+      ctx.strokeStyle = 'rgba(40, 20, 8, 0.72)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(-hw + 7, -hh);
+      ctx.lineTo(-hw + 9.5, -hh + 5.5);
+      ctx.lineTo(-hw + 8, -hh + 8);
+      ctx.stroke();
+    } else if (type === 'brick') {
+      // Реалистичный обожжённый 3D-кирпич со сколом, неровностями и технологическими выемками
+      const w = 22;
+      const h = 10;
+      const hw = w * 0.5;
+      const hh = h * 0.5;
+      const dX = 4.2;
+      const dY = -3.8;
+
+      // Верхняя грань кирпича
+      const topGrad = ctx.createLinearGradient(-hw, -hh + dY, hw + dX, -hh);
+      topGrad.addColorStop(0, '#de6f50');
+      topGrad.addColorStop(0.6, '#c25136');
+      topGrad.addColorStop(1, '#a93e27');
+      ctx.fillStyle = topGrad;
+      ctx.strokeStyle = '#3b120b';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(-hw, -hh);
+      ctx.lineTo(-hw + dX, -hh + dY);
+      ctx.lineTo(hw + dX - 1.5, -hh + dY);
+      ctx.lineTo(hw + dX, -hh + dY + 1.5);
+      ctx.lineTo(hw, -hh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Углубления (технологические выемки) на верхней поверхности кирпича
+      ctx.fillStyle = 'rgba(72, 20, 11, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(-2.5, -hh + dY * 0.5, 3.2, 1.1, 0, 0, Math.PI * 2);
+      ctx.ellipse(5.5, -hh + dY * 0.5, 3.2, 1.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Правая боковая грань (тёмный обожжённый срез)
+      ctx.fillStyle = '#6e2114';
+      ctx.strokeStyle = '#3b120b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(hw, -hh);
+      ctx.lineTo(hw + dX, -hh + dY + 1.5);
+      ctx.lineTo(hw + dX, hh + dY);
+      ctx.lineTo(hw, hh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Передняя грань со слегка неровным сколотым углом
+      const frontGrad = ctx.createLinearGradient(-hw, -hh, hw, hh);
+      frontGrad.addColorStop(0, '#b9442c');
+      frontGrad.addColorStop(0.55, '#9d331f');
+      frontGrad.addColorStop(1, '#7a2214');
+      ctx.fillStyle = frontGrad;
+      ctx.beginPath();
+      ctx.moveTo(-hw, -hh);
+      ctx.lineTo(hw - 1.2, -hh);
+      ctx.lineTo(hw, -hh + 1.6);
+      ctx.lineTo(hw, hh);
+      ctx.lineTo(-hw + 1.6, hh);
+      ctx.lineTo(-hw, hh - 1.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Пористая фактура обожжённой глины, подпалины и микротрещина
+      ctx.fillStyle = 'rgba(65, 18, 10, 0.42)';
+      ctx.fillRect(-hw + 3, -1.5, 3.2, 2.1);
+      ctx.fillRect(2.5, 1.0, 4.0, 2.0);
+      ctx.fillStyle = 'rgba(238, 168, 130, 0.45)';
+      ctx.fillRect(-hw + 8, -3.2, 2.2, 1.4);
+      ctx.fillRect(5.2, -2.5, 1.8, 1.3);
+
+      ctx.strokeStyle = 'rgba(54, 15, 8, 0.72)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-1, -hh);
+      ctx.lineTo(0.4, -0.5);
+      ctx.lineTo(-0.8, 2.2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#adb5bd';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.3;
+      ctx.fillRect(-10, -5, 20, 10);
+      ctx.strokeRect(-10, -5, 20, 10);
+    }
+
+    ctx.restore();
+  },
+
   drawScene(ctx, W, H, G) {
-    ctx.clearRect(0, 0, W, H);
-    if (G.mode !== 'play') return;
+    this.ensurePerfOptimizations(ctx);
+
+    if (G.mode !== 'play') {
+      ctx.fillStyle = '#0a0614';
+      ctx.fillRect(0, 0, W, H);
+      this.setIntroUiHidden(false);
+      return;
+    }
+
     const { p1, enemy, groundY } = G;
     if (!p1 || !enemy) return;
+
     ctx.save();
     if (window.EFFECTS) EFFECTS.applyCamera(ctx);
 
     const targetTilt = (G.gravityDir || 0) * (Math.PI / 2);
-    G.currentTilt = (G.currentTilt || 0) + (targetTilt - (G.currentTilt || 0)) * 0.16;
+    G.currentTilt = (G.currentTilt || 0) + (targetTilt - (G.currentTilt || 0)) * 0.14;
+    if (Math.abs(targetTilt - G.currentTilt) < 0.002) G.currentTilt = targetTilt;
     const tiltAbs = Math.abs(Math.sin(G.currentTilt));
-    const curScale = 1 - tiltAbs * 0.14;
+    const layout = G.getGravityLayout ? G.getGravityLayout(W, H) : {
+      scale: 0.84,
+      leftWallX: Math.max(56, Math.round(W * 0.18)),
+      rightWallX: Math.min(W - 56, Math.round(W * 0.82)),
+      minWallY: 76,
+      maxWallY: groundY - 12,
+      midY: H * 0.45,
+      camOffsetY: -36
+    };
+    const curScale = 1 + (layout.scale - 1) * tiltAbs;
+    const camOffY = layout.camOffsetY * tiltAbs;
+    const camOffX = Math.sin(G.currentTilt) * layout.scale * (layout.midY - H * 0.5);
 
-    if (Math.abs(G.currentTilt) > 0.005) {
-      ctx.translate(W / 2, H / 2);
+    const camZoom = G.dioCamZoom || 0;
+    if (Math.abs(G.currentTilt) > 0.003) {
+      ctx.fillStyle = '#0a0614';
+      ctx.fillRect(0, 0, W, H);
+      ctx.translate(W / 2 + camOffX, H / 2 + camOffY);
       ctx.rotate(G.currentTilt);
       ctx.scale(curScale, curScale);
       ctx.translate(-W / 2, -H / 2);
+    } else if (camZoom > 0.002) {
+      // Кинематографичный лёгкий зум камеры во время сцены Поглощения крови Джозефа
+      const focusFighter = (p1.dioBlood ? p1 : (enemy.dioBlood ? enemy : p1));
+      const fx = Math.max(W * 0.22, Math.min(W * 0.78, focusFighter.x));
+      const fy = Math.max(H * 0.35, Math.min(H * 0.75, focusFighter.y - 75));
+      const zScale = 1 + camZoom;
+      ctx.translate(W * 0.5, H * 0.5);
+      ctx.scale(zScale, zScale);
+      ctx.translate(-fx, -fy);
     }
+
+    const tsActive = Boolean(G.timeStop && G.timeStop.active);
+    const tsOwner = tsActive ? G.timeStop.owner : null;
 
     if (window.BACKGROUNDS) {
       BACKGROUNDS.draw(ctx, W, H, G);
     } else {
-      const g = ctx.createLinearGradient(0, 0, 0, groundY);
-      g.addColorStop(0, '#131829'); g.addColorStop(1, '#232c47');
-      ctx.fillStyle = g;
+      const gradKey = `${groundY}`;
+      if (!this._bgGradCache || this._bgGradKey !== gradKey) {
+        this._bgGradKey = gradKey;
+        this._bgGradCache = ctx.createLinearGradient(0, 0, 0, groundY);
+        this._bgGradCache.addColorStop(0, '#131829');
+        this._bgGradCache.addColorStop(1, '#232c47');
+      }
+      ctx.fillStyle = this._bgGradCache;
       ctx.fillRect(0, 0, W, groundY);
       ctx.fillStyle = '#1b2030';
       ctx.fillRect(0, groundY, W, H - groundY);
       ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(W, groundY); ctx.stroke();
     }
 
-    if (tiltAbs > 0.05) {
-      const visHalfW = (H / curScale) * 0.5;
-      const visHalfH = (W / curScale) * 0.5;
-      const leftWallX = Math.max(56, Math.round(W / 2 - visHalfW + 44));
-      const rightWallX = Math.min(W - 56, Math.round(W / 2 + visHalfW - 44));
-      const wallTopY = Math.round(H / 2 - visHalfH - 80);
-      const wallBotY = Math.round(H / 2 + visHalfH + 80);
-
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, tiltAbs * 1.4);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(leftWallX - 320, wallTopY, 320, wallBotY - wallTopY);
-      ctx.fillRect(rightWallX, wallTopY, 320, wallBotY - wallTopY);
-
-      ctx.strokeStyle = (G.gravityDir || 0) !== 0 ? '#4ade80' : '#38bdf8';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(leftWallX, wallTopY);
-      ctx.lineTo(leftWallX, wallBotY);
-      ctx.moveTo(rightWallX, wallTopY);
-      ctx.lineTo(rightWallX, wallBotY);
-      ctx.stroke();
-      ctx.restore();
+    if (tiltAbs > 0.03) {
+      this.drawGravityArenaFrame(ctx, W, H, G, layout, tiltAbs);
     }
 
     if (window.EFFECTS && EFFECTS.drawPucciWorldObjects) {
       EFFECTS.drawPucciWorldObjects(ctx, G, W, groundY);
     }
+    this.drawWorldSHAs(ctx, G, W, H, groundY, curScale);
 
     if (G.droppedDisc) {
       ctx.save();
@@ -135,7 +1077,20 @@ window.RENDER = {
       ctx.restore();
     }
 
-    for (const it of G.items) if (!it.taken) { ctx.fillStyle = it.type === 'brick' ? '#bc4749' : '#adb5bd'; ctx.fillRect(it.x - 12, it.y, 24, 12); }
+    for (const it of G.items) {
+      if (!it.taken && !it.beingPickedUp) {
+        const halfH = it.type === 'crate' ? 18 : 7;
+        this.drawItemModel(ctx, it.type, it.x, it.y - halfH, { shadow: true });
+      }
+    }
+    [p1, enemy].forEach((f) => {
+      if (f && f.pickup && f.pickup.item) {
+        this.drawItemModel(ctx, f.pickup.type, f.pickup.curX, f.pickup.curY, {
+          rot: f.pickup.rot || 0,
+          shadow: f.pickup.curY > groundY - 26
+        });
+      }
+    });
     if (p1.stand.mine) { ctx.fillStyle = '#ffbe0b'; ctx.beginPath(); ctx.arc(p1.stand.mine.x, groundY - 3, 8, Math.PI, 0); ctx.fill(); }
     if (enemy.stand.mine) { ctx.fillStyle = '#ff006e'; ctx.beginPath(); ctx.arc(enemy.stand.mine.x, groundY - 3, 8, Math.PI, 0); ctx.fill(); }
 
@@ -143,11 +1098,15 @@ window.RENDER = {
       if (fighter.charId === 'kira') {
         FIGHTERS.drawKira(targetCtx, fighter, liftVal);
         FIGHTERS.drawKillerQueen(targetCtx, fighter);
-        FIGHTERS.drawSHA(targetCtx, fighter.stand.sha);
       } else if (fighter.charId === 'pucci') {
         if (FIGHTERS.drawPucci) {
           FIGHTERS.drawPucci(targetCtx, fighter);
           FIGHTERS.drawPucciStand(targetCtx, fighter);
+        }
+      } else if (fighter.charId === 'dio') {
+        if (FIGHTERS.drawDio) {
+          FIGHTERS.drawDio(targetCtx, fighter);
+          if (FIGHTERS.drawTheWorld) FIGHTERS.drawTheWorld(targetCtx, fighter);
         }
       } else {
         FIGHTERS.drawJolyne(targetCtx, fighter);
@@ -201,14 +1160,14 @@ window.RENDER = {
           ctx.translate(-fighter.x, -(fighter.y - 65));
         }
       } else {
-        const isMih = fighter.charId === 'pucci' && (fighter.pucciStage || 1) === 3;
-        if ((G.gravityDir || 0) !== 0 && !fighter.cmoonFlying && !isMih) {
+        // Плавная синхронизация ориентации модели бойца (включая летающего Пуччи) с поворотом камеры гравитации
+        const modelTilt = -(G.currentTilt || 0) + (fighter.flyLean || 0);
+        if (Math.abs(modelTilt) > 0.002) {
           ctx.translate(fighter.x, fighter.y);
-          ctx.rotate(-G.gravityDir * (Math.PI / 2));
+          ctx.rotate(modelTilt);
           ctx.translate(-fighter.x, -fighter.y);
         }
 
-        // Судорожное дёрганье и сгибание при удушье нитями Джолин
         if (fighter.choke > 0) {
           const tChoke = Date.now() * 0.036;
           const resist = 1 + (fighter.chokeBonusTotal || 0) * 1.3;
@@ -219,6 +1178,24 @@ window.RENDER = {
           ctx.rotate(bendAng);
           ctx.scale(1 + Math.sin(tChoke * 2) * 0.03, 0.93);
           ctx.translate(-fighter.x, -fighter.y);
+        }
+
+        // Реакция противника на удар Знаком и на каждый удар Шквала
+        if ((fighter.dioSignHitStun || 0) > 0) {
+          const stAmt = Math.min(1, fighter.dioSignHitStun / 0.35);
+          const jitter = Math.sin(Date.now() * 0.07) * 4 * stAmt;
+          ctx.translate(fighter.x + jitter, fighter.y);
+          ctx.rotate(-fighter.facing * 0.24 * stAmt);
+          ctx.translate(-fighter.x, -fighter.y);
+        }
+
+        // Продавливание противника под асфальтоукладчиком Road Roller
+        if ((fighter.roadRollerTrapped || 0) > 0) {
+          const crushFrac = Math.max(0, Math.min(1, 1 - fighter.roadRollerTrapped / 6.0));
+          const squashY = Math.max(0.28, 0.62 - crushFrac * 0.34);
+          ctx.translate(fighter.x, groundY);
+          ctx.scale(1.14 + crushFrac * 0.18, squashY);
+          ctx.translate(-fighter.x, -groundY);
         }
 
         if (isInverted) {
@@ -269,9 +1246,9 @@ window.RENDER = {
 
       if (window.EFFECTS && EFFECTS.drawPucciDebuffs) {
         ctx.save();
-        if ((G.gravityDir || 0) !== 0 && !fighter.cmoonFlying) {
+        if (Math.abs(G.currentTilt || 0) > 0.002) {
           ctx.translate(fighter.x, fighter.y);
-          ctx.rotate(-G.gravityDir * (Math.PI / 2));
+          ctx.rotate(-(G.currentTilt || 0));
           ctx.translate(-fighter.x, -fighter.y);
         }
         EFFECTS.drawPucciDebuffs(ctx, fighter);
@@ -279,70 +1256,185 @@ window.RENDER = {
       }
     };
 
-    const enemyLift = enemy.stand.btdPhase === 1 ? 110 : 0;
-
-    if (G.gameMode === 'dummy') {
-      ctx.save();
-      if (enemy.suspended > 0) {
-        const maxSusp = enemy.suspendedMax || 3.1;
-        const elapsed = Math.max(0, maxSusp - enemy.suspended);
-        const rawT = Math.min(1, elapsed / 0.45);
-        const liftEase = 1 - Math.pow(1 - rawT, 3);
-        const startCenterY = groundY - 62;
-        const endCenterY = groundY - 120;
-        const cy = startCenterY + (endCenterY - startCenterY) * liftEase;
-        ctx.translate(enemy.x, cy);
-        ctx.rotate(liftEase * Math.PI);
-        ctx.translate(-enemy.x, -(groundY - 62));
-      } else if (enemy.choke > 0) {
-        const tChoke = Date.now() * 0.036;
-        const thrashX = Math.sin(tChoke * 1.35) * 5;
-        ctx.translate(enemy.x + thrashX, groundY);
-        ctx.rotate(Math.sin(tChoke * 1.15) * 0.14);
-        ctx.translate(-enemy.x, -groundY);
+    const drawFighterLayer = (fighter, isDummyEnemy) => {
+      // Асфальтоукладчик Дио рисуется прямо под ним (целый, с лужей крови под катком)
+      if (fighter.dioRoadRoller && ['drop', 'hover', 'resume', 'crush'].includes(fighter.dioRoadRoller.phase)) {
+        if (window.FIGHTERS && FIGHTERS.drawRoadRoller) {
+          FIGHTERS.drawRoadRoller(ctx, fighter.dioRoadRoller);
+        }
       }
-      ctx.strokeStyle = '#6c757d'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(enemy.x, 0); ctx.lineTo(enemy.x, groundY - 125); ctx.stroke();
-      ctx.fillStyle = enemy.flash > 0 ? '#fff' : '#d62828'; ctx.beginPath(); ctx.roundRect(enemy.x - 22, groundY - 125, 44, 105, 16); ctx.fill();
-      ctx.restore();
+
+      if (isDummyEnemy) {
+        ctx.save();
+        if (fighter.suspended > 0) {
+          const maxSusp = fighter.suspendedMax || 3.1;
+          const elapsed = Math.max(0, maxSusp - fighter.suspended);
+          const rawT = Math.min(1, elapsed / 0.45);
+          const liftEase = 1 - Math.pow(1 - rawT, 3);
+          const startCenterY = groundY - 62;
+          const endCenterY = groundY - 120;
+          const cy = startCenterY + (endCenterY - startCenterY) * liftEase;
+          ctx.translate(fighter.x, cy);
+          ctx.rotate(liftEase * Math.PI);
+          ctx.translate(-fighter.x, -(groundY - 62));
+        } else if (fighter.choke > 0) {
+          const tChoke = Date.now() * 0.036;
+          const thrashX = Math.sin(tChoke * 1.35) * 5;
+          ctx.translate(fighter.x + thrashX, groundY);
+          ctx.rotate(Math.sin(tChoke * 1.15) * 0.14);
+          ctx.translate(-fighter.x, -groundY);
+        } else if ((fighter.roadRollerTrapped || 0) > 0) {
+          const crushFrac = Math.max(0, Math.min(1, 1 - fighter.roadRollerTrapped / 6.0));
+          ctx.translate(fighter.x, groundY);
+          ctx.scale(1.15, Math.max(0.30, 0.65 - crushFrac * 0.34));
+          ctx.translate(-fighter.x, -groundY);
+        }
+        ctx.strokeStyle = '#6c757d'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(fighter.x, 0); ctx.lineTo(fighter.x, groundY - 125); ctx.stroke();
+        ctx.fillStyle = fighter.flash > 0 ? '#fff' : '#d62828'; ctx.beginPath(); ctx.roundRect(fighter.x - 22, groundY - 125, 44, 105, 16); ctx.fill();
+        ctx.restore();
+      } else {
+        const fLift = fighter.stand && fighter.stand.btdPhase === 1 ? 110 : 0;
+        drawFighterWithKo(fighter, fLift);
+      }
+
+      // Предупреждение у края экрана, пока Дио готовится вылететь со Знаком
+      if (fighter.dioSign && fighter.dioSign.phase === 'wait') {
+        const warnX = fighter.dioSign.edge === -1 ? 46 : W - 46;
+        ctx.save();
+        ctx.font = '900 18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4;
+        const txt = fighter.dioSign.edge === -1 ? '⚠ 🛑 →' : '← 🛑 ⚠';
+        ctx.strokeText(txt, warnX, groundY - 115);
+        ctx.fillText(txt, warnX, groundY - 115);
+        ctx.restore();
+      }
+    };
+
+    const drawWorldOverlays = () => {
       if (window.EFFECTS) {
         EFFECTS.drawChokeStrings(ctx, p1, enemy);
         EFFECTS.drawJolyneCocoon(ctx, enemy, groundY);
-        if (EFFECTS.drawPucciDebuffs) EFFECTS.drawPucciDebuffs(ctx, enemy);
+        if (G.gameMode === 'dummy' && EFFECTS.drawPucciDebuffs) EFFECTS.drawPucciDebuffs(ctx, enemy);
+        EFFECTS.drawChokeStrings(ctx, enemy, p1);
+        EFFECTS.drawJolyneCocoon(ctx, p1, groundY);
+      }
+      const drawBubble = (b) => {
+        if (!b) return;
+        ctx.save(); ctx.fillStyle = 'rgba(128,237,153,0.35)'; ctx.strokeStyle = '#80ed99'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(b.x, b.y, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      };
+      drawBubble(p1.stand.bubble);
+      drawBubble(enemy.stand.bubble);
+
+      for (let i = 0; i < G.projectiles.length; i++) {
+        const pr = G.projectiles[i];
+        if (pr.type === 'bullet') {
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(pr.x - 9, pr.y - 2.5, 18, 5);
+        } else {
+          this.drawItemModel(ctx, pr.type, pr.x, pr.y, {
+            rot: pr.rot || 0,
+            motionBlur: pr.type === 'brick',
+            vx: pr.vx,
+            vy: pr.vy
+          });
+        }
+      }
+    };
+
+    if (tsActive) {
+      // 1. Рисуем замороженного противника и замороженные мировые объекты
+      if (tsOwner === enemy) {
+        drawFighterLayer(p1, false);
+      } else {
+        drawFighterLayer(enemy, G.gameMode === 'dummy');
+      }
+      drawWorldOverlays();
+
+      // 2. Единый аппаратно-ускоренный GPU-проход серого экрана (0 CPU ctx.filter, стабильные 60 FPS!)
+      ctx.save();
+      if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'saturation';
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+
+      // 3. Рисуем активного владельца ОВ (Дио + The World + Road Roller) поверх серого мира в полном цвете!
+      if (tsOwner === enemy) {
+        drawFighterLayer(enemy, G.gameMode === 'dummy');
+      } else {
+        drawFighterLayer(p1, false);
       }
     } else {
-      drawFighterWithKo(enemy, enemyLift);
-      if (window.EFFECTS) {
-        EFFECTS.drawChokeStrings(ctx, p1, enemy);
-        EFFECTS.drawJolyneCocoon(ctx, enemy, groundY);
+      drawFighterLayer(enemy, G.gameMode === 'dummy');
+      drawFighterLayer(p1, false);
+      drawWorldOverlays();
+    }
+
+    // Целый асфальтоукладчик после ульты (остаётся на карте поверх поверженного врага или плавно исчезает целым)
+    if (G.dioRoadRollerRemnant && window.FIGHTERS && FIGHTERS.drawRoadRoller) {
+      FIGHTERS.drawRoadRoller(ctx, G.dioRoadRollerRemnant);
+    }
+
+    if (G.dioKnives && G.dioKnives.length > 0 && window.FIGHTERS && FIGHTERS.drawDioKnife) {
+      for (let i = 0; i < G.dioKnives.length; i++) {
+        FIGHTERS.drawDioKnife(ctx, G.dioKnives[i]);
       }
     }
 
-    const lift = p1.stand.btdPhase === 1 ? 110 : 0;
-    drawFighterWithKo(p1, lift);
-
-    if (window.EFFECTS) {
-      EFFECTS.drawChokeStrings(ctx, enemy, p1);
-      EFFECTS.drawJolyneCocoon(ctx, p1, groundY);
+    if (G.dioJosephBody && window.FIGHTERS && FIGHTERS.drawJosephBody) {
+      FIGHTERS.drawJosephBody(ctx, G.dioJosephBody.x, G.dioJosephBody.y, 1, G.dioJosephBody.rot);
     }
 
-    const drawBubble = (b) => {
-      if (!b) return;
-      ctx.save(); ctx.fillStyle = 'rgba(128,237,153,0.35)'; ctx.strokeStyle = '#80ed99'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(b.x, b.y, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
-    };
-    drawBubble(p1.stand.bubble);
-    drawBubble(enemy.stand.bubble);
-
-    for (const pr of G.projectiles) {
-      if (pr.type === 'bullet') {
-        ctx.fillStyle = '#fde047';
-        ctx.fillRect(pr.x - 9, pr.y - 2.5, 18, 5);
-      } else {
-        ctx.fillStyle = pr.type === 'brick' ? '#bc4749' : '#adb5bd';
-        ctx.fillRect(pr.x - 10, pr.y - 6, 20, 12);
-      }
-    }
     if (window.EFFECTS) EFFECTS.draw(ctx);
+
+    // Визуальные эффекты Остановки Времени (световая волна, обратная волна, отмотка времени)
+    if (window.EFFECTS && EFFECTS.drawTimeStopEffects) {
+      EFFECTS.drawTimeStopEffects(ctx, W, H, G);
+    }
+
+    // Индикатор спасения от Road Roller (25 нажатий за 6 секунд)
+    [p1, enemy].forEach((victim) => {
+      if (!victim || (victim.roadRollerTrapped || 0) <= 0) return;
+      const clicks = victim.roadRollerClicks || 0;
+      const req = victim.roadRollerReq || 25;
+      const pct = Math.max(0, Math.min(1, clicks / req));
+      const bx = Math.max(150, Math.min(W - 150, victim.x));
+      const by = Math.max(96, groundY - 245);
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(bx - 135, by - 36, 270, 62, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '900 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(`⚔️ ЖМИ АТАКУ [J / K]: ${clicks} / ${req} (${victim.roadRollerTrapped.toFixed(1)}с)`, bx, by - 14);
+
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(bx - 115, by, 230, 14);
+      const barGrad = ctx.createLinearGradient(bx - 115, by, bx + 115, by);
+      barGrad.addColorStop(0, '#ef4444');
+      barGrad.addColorStop(0.6, '#facc15');
+      barGrad.addColorStop(1, '#22c55e');
+      ctx.fillStyle = barGrad;
+      ctx.fillRect(bx - 115, by, 230 * pct, 14);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(bx - 115, by, 230, 14);
+      ctx.restore();
+    });
 
     let whiteAlpha = G.mihFlashAlpha || 0;
     [p1, enemy].forEach((f) => {
@@ -366,5 +1458,14 @@ window.RENDER = {
       ctx.fillText(p1.hp > 0 ? 'ПОБЕДА!' : 'ПОРАЖЕНИЕ', W / 2, H / 2 - 20);
     }
     ctx.restore();
+
+    if ((G.vsIntroTimer || 0) > 0) {
+      this._introUiWasHidden = true;
+      this.setIntroUiHidden(true);
+      this.drawVsIntro(ctx, W, H, G);
+    } else if (this._introUiWasHidden) {
+      this._introUiWasHidden = false;
+      this.setIntroUiHidden(false);
+    }
   }
 };

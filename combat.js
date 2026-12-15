@@ -48,7 +48,8 @@ window.COMBAT = {
 
   doAttack(state, type) {
     const { p1, enemy, charId } = state;
-    if (state.mode !== 'play' || !p1 || !enemy || p1.hp <= 0 || enemy.hp <= 0 || (p1.stand && (p1.stand.btdPhase || 0) > 0)) return;
+    if (state.mode !== 'play' || !p1 || !enemy || p1.hp <= 0 || enemy.hp <= 0) return;
+    if (state.canPerformAction ? !state.canPerformAction(p1, type) : (p1.stand && (p1.stand.btdPhase || 0) > 0)) return;
     const s = p1.stand;
     if (charId === 'kira' && s.bubble) {
       this.detonateBubble(state);
@@ -56,16 +57,21 @@ window.COMBAT = {
     }
 
     const isPucci = charId === 'pucci';
+    const isDio = charId === 'dio';
+    const dioInTs = isDio && Boolean(state.isTimeStoppedBy && state.isTimeStoppedBy(p1));
     const st = p1.pucciStage || 1;
     const mihBonus = (isPucci && st === 3) ? Math.floor(Math.min(25, p1.mihTime || 0) / 2) * 20 : 0;
 
-    const color = isPucci
-      ? (st === 3 ? '#fde047' : (st === 2 ? '#4ade80' : '#e2e8f0'))
-      : (charId === 'jolyne' ? '#38bdf8' : '#ff70a6');
+    const color = isDio
+      ? '#facc15'
+      : (isPucci
+        ? (st === 3 ? '#fde047' : (st === 2 ? '#4ade80' : '#e2e8f0'))
+        : (charId === 'jolyne' ? '#38bdf8' : '#ff70a6'));
 
     const gDir = state.gravityDir || 0;
     const isGravSide = gDir !== 0 && !p1.cmoonFlying && !(isPucci && st === 3);
-    const standActive = (s.active && (charId === 'jolyne' || isPucci || s.mode === 1)) || (isPucci && st === 3);
+    const standActive = state.isStandAttackActive ? state.isStandAttackActive(p1) : ((s.active && (charId === 'jolyne' || isPucci || s.mode === 1)) || (isPucci && st === 3));
+    if (!standActive && state.canPerformBaseAttack && !state.canPerformBaseAttack(p1)) return;
     const reach = standActive ? 185 : 115;
 
     const hitOriginX = (isPucci && st === 1 && s.remoteActive) ? s.remoteX : p1.x;
@@ -88,7 +94,7 @@ window.COMBAT = {
 
     if (standActive) {
       s.anim = type;
-      s.animDur = type === 'kick' ? 0.38 : 0.22;
+      s.animDur = dioInTs ? (type === 'kick' ? 0.29 : 0.17) : (type === 'kick' ? 0.38 : 0.22);
       s.animTimer = s.animDur;
       const slashX = isGravSide ? (hitOriginX - gDir * 75) : (hitOriginX + p1.facing * 75);
       const slashY = isGravSide ? (hitOriginY + sDir * 75) : ay;
@@ -100,7 +106,9 @@ window.COMBAT = {
 
       if (hitMatch) {
         let dmg = 24;
-        if (isPucci) {
+        if (isDio) {
+          dmg = (type === 'kick' ? 28 : 22) + (dioInTs ? 5 : 0);
+        } else if (isPucci) {
           if (st === 1) dmg = type === 'kick' ? 27 : 19;
           else if (st === 2) dmg = type === 'kick' ? 32 : 27;
           else dmg = (type === 'kick' ? 25 : 20) + mihBonus;
@@ -113,6 +121,7 @@ window.COMBAT = {
         const sparkX = isGravSide ? (targetX - gDir * 65) : targetX;
         const sparkY = isGravSide ? enemy.y : (enemy.y - 70);
         this.addHit(state, dmg, sparkX, sparkY, color, false);
+        if (isDio && type === 'kick') p1.dioRecoilTimer = 0.14;
 
         if (isPucci && st === 2 && type === 'punch' && (enemy.cmoonInvertTimer || 0) <= 0) {
           enemy.cmoonStack = (enemy.cmoonStack || 0) + dmg;
@@ -124,61 +133,46 @@ window.COMBAT = {
         }
       }
     } else {
+      const baseCfg = (state.BASE_ATTACK_CONFIG && state.BASE_ATTACK_CONFIG[type]) || {
+        animDur: type === 'kick' ? 0.40 : 0.28,
+        cd: type === 'kick' ? 0.52 : 0.42
+      };
       p1.anim = type;
-      p1.animDur = type === 'kick' ? 0.32 : 0.2;
+      p1.animDur = dioInTs ? baseCfg.animDur * 0.78 : baseCfg.animDur;
       p1.animTimer = p1.animDur;
-      if (window.EFFECTS) EFFECTS.addSlash(ax, ay, p1.facing, '#ffffff', type === 'kick');
+      p1.attackCd = dioInTs ? baseCfg.cd * 0.70 : baseCfg.cd;
+      if (window.EFFECTS) EFFECTS.addSlash(ax, ay, p1.facing, dioInTs ? '#fde047' : '#ffffff', type === 'kick');
 
       const hitMatch = isGravSide
         ? (wallDy >= -20 && wallDy <= reach && Math.abs(enemy.x - hitOriginX) < 95)
         : (dx >= -20 && dx <= reach && Math.abs(enemy.y - p1.y) < 85);
 
       if (hitMatch) {
-        const baseDmg = isPucci ? (type === 'kick' ? 15 : 9) : (type === 'kick' ? 20 : 14);
+        const baseDmg = isDio
+          ? ((type === 'kick' ? 19 : 14) + (dioInTs ? 5 : 0))
+          : (isPucci ? (type === 'kick' ? 15 : 9) : (type === 'kick' ? 20 : 14));
         const sparkX = isGravSide ? (enemy.x - gDir * 60) : enemy.x;
         const sparkY = isGravSide ? enemy.y : (enemy.y - 65);
-        this.addHit(state, baseDmg, sparkX, sparkY, '#ffffff', false);
+        this.addHit(state, baseDmg, sparkX, sparkY, dioInTs ? '#fde047' : '#ffffff', false);
+        if (isDio && type === 'kick') p1.dioRecoilTimer = 0.14;
       }
     }
   },
 
   handleItem(state) {
-    const { p1, items, projectiles, charId } = state;
-    if (state.mode !== 'play' || !p1 || (p1.stand && (p1.stand.btdPhase || 0) > 0)) return;
-    const gDir = state.gravityDir || 0;
-    const isGravSide = gDir !== 0;
-
-    if (p1.item) {
-      if (isGravSide) {
-        const sDir = p1.facing * (-gDir);
-        projectiles.push({
-          owner: 'p1',
-          x: p1.x - gDir * 65,
-          y: p1.y + sDir * 30,
-          vx: -gDir * 80,
-          vy: sDir * 620,
-          type: p1.item.type
-        });
-      } else {
-        projectiles.push({
-          owner: 'p1',
-          x: p1.x + p1.facing * 30, y: p1.y - 75,
-          vx: p1.facing * 620, vy: -80, type: p1.item.type
-        });
-      }
-      p1.item = null;
+    const { p1 } = state;
+    if (state.mode !== 'play' || !p1) return;
+    if (state.canPerformAction && !state.canPerformAction(p1, 'item')) return;
+    if (p1.pickup && state.cancelFighterPickup) {
+      state.cancelFighterPickup(p1);
       return;
     }
-    const maxDist = (charId === 'jolyne' && p1.stand.active) ? 280 : 65;
-    for (const it of items) {
-      if (!it.taken && Math.hypot(it.x - p1.x, it.y - p1.y) <= maxDist) {
-        it.taken = true;
-        p1.item = it;
-        if (charId === 'jolyne' && p1.stand.active && window.EFFECTS) {
-          EFFECTS.addHitSpark(it.x, it.y, '#38bdf8');
-        }
-        break;
-      }
+    if (p1.item && state.throwFighterItem) {
+      state.throwFighterItem(p1, true);
+      return;
+    }
+    if (state.startFighterPickup) {
+      state.startFighterPickup(p1, true, window.innerWidth || 1200);
     }
   },
 
@@ -382,6 +376,7 @@ window.COMBAT = {
 
     enemy.aiTimer = (enemy.aiTimer || 0) - dt;
     if (enemy.aiTimer > 0) return;
+    if (es.remoteActive || (es.active && es.anim === 'gun' && (es.animTimer || 0) > 0) || (enemy.mihAwakenTimer || 0) > 0 || (enemy.mihDashTimer || 0) > 0) return;
     enemy.aiTimer = 0.65 + Math.random() * 0.4;
     const roll = Math.random();
 
@@ -443,24 +438,10 @@ window.COMBAT = {
       } else if (st === 2) {
         if ((enemy.cmoonGravCd || 0) <= 0 && roll < 0.28) {
           state.gravityDir = Math.random() < 0.5 ? -1 : 1;
-          state.gravityTimer = 4.2;
+          state.gravityTimer = 4.6;
           enemy.cmoonGravCd = 16.0;
-          if (state.pucciQuest) {
-            const types = ['car', 'crate', 'trash'];
-            state.pucciQuest.gravObjects = [];
-            for (let i = 0; i < 3; i++) {
-              const tp = types[Math.floor(Math.random() * types.length)];
-              state.pucciQuest.gravObjects.push({
-                type: tp,
-                dir: state.gravityDir,
-                x: state.gravityDir === -1 ? (W * 0.55 + i * 160) : (W * 0.45 - i * 160),
-                y: 140 + ((i * 155) % Math.max(180, groundY - 190)),
-                vx: state.gravityDir * (420 + i * 65),
-                h: tp === 'trash' ? 36 : 40,
-                dmg: tp === 'car' ? 100 : (tp === 'crate' ? 60 : 40),
-                hitDone: false
-              });
-            }
+          if (state.spawnGravityObjects) {
+            state.spawnGravityObjects(W, window.innerHeight || 720);
           }
           return;
         }
@@ -492,9 +473,16 @@ window.COMBAT = {
           }
         }
       } else {
-        enemy.anim = isKick ? 'kick' : 'punch';
-        enemy.animDur = isKick ? 0.32 : 0.2;
-        enemy.animTimer = enemy.animDur;
+        if (state.canPerformBaseAttack && !state.canPerformBaseAttack(enemy)) return;
+        const baseType = isKick ? 'kick' : 'punch';
+        const baseCfg = (state.BASE_ATTACK_CONFIG && state.BASE_ATTACK_CONFIG[baseType]) || {
+          animDur: isKick ? 0.40 : 0.28,
+          cd: isKick ? 0.52 : 0.42
+        };
+        enemy.anim = baseType;
+        enemy.animDur = baseCfg.animDur;
+        enemy.animTimer = baseCfg.animDur;
+        enemy.attackCd = baseCfg.cd;
         const slX = isGravSide ? (enemy.x - gDir * 70) : (enemy.x + enemy.facing * 65);
         const slY = isGravSide ? (enemy.y + sDir * 65) : (enemy.y - 70);
         if (window.EFFECTS) EFFECTS.addSlash(slX, slY, enemy.facing, '#ffffff', isKick);
@@ -503,9 +491,106 @@ window.COMBAT = {
     }
   },
 
+  updateBotDio(state, dt) {
+    const { p1, enemy } = state;
+    const es = enemy.stand;
+    const exec = window.GAME_CORE && GAME_CORE.executeFighterAction;
+    if (!exec) return;
+
+    if (enemy.dioSign || enemy.dioBarrage || enemy.dioRoadRoller || enemy.dioBlood || (enemy.dioKnifeJump || 0) > 0) {
+      enemy.vx = 0;
+      enemy.blocking = false;
+      return;
+    }
+
+    const inTs = Boolean(state.isTimeStoppedBy && state.isTimeStoppedBy(enemy));
+    const dist = Math.abs(p1.x - enemy.x);
+    enemy.facing = p1.x < enemy.x ? -1 : 1;
+
+    const stopDist = es.active ? 150 : 100;
+    if (dist > stopDist) {
+      const baseSpd = es.active ? 245 : 210;
+      const moveSpd = Math.max(145, baseSpd + (inTs ? 55 : 0) - (enemy.dioTsPenalty || 0));
+      enemy.x += enemy.facing * moveSpd * dt;
+      enemy.walkCycle = (enemy.walkCycle || 0) + dt * 10;
+      enemy.blocking = false;
+    }
+
+    enemy.aiTimer = (enemy.aiTimer || 0) - dt;
+    if (enemy.aiTimer > 0) return;
+    enemy.aiTimer = inTs ? 0.38 : (0.58 + Math.random() * 0.35);
+    const roll = Math.random();
+
+    // Альтернативная ульта (Кровь Джозефа) при HP < 15%
+    if (state.canDioBloodDrain && state.canDioBloodDrain(enemy)) {
+      exec(enemy, p1, 'ult', false);
+      return;
+    }
+    // Road Roller при 40 попаданиях
+    if (!inTs && (enemy.hits || 0) >= (enemy.ultReq || 40)) {
+      exec(enemy, p1, 'ult', false);
+      return;
+    }
+    if (inTs) {
+      if (state.canDioUseStandSkill && state.canDioUseStandSkill(enemy, 'sp1') && roll < 0.45) {
+        exec(enemy, p1, 'sp1', false);
+        return;
+      }
+      if (state.canDioUseStandSkill && state.canDioUseStandSkill(enemy, 'sp2') && dist < 240 && roll < 0.72) {
+        exec(enemy, p1, 'sp2', false);
+        return;
+      }
+      if (dist <= 185) {
+        exec(enemy, p1, roll < 0.7 ? 'punch' : 'kick', false);
+      }
+      return;
+    }
+    // Общая проверка доступности Time Stop (единый кулдаун с игроком)
+    if (state.canDioUseTimeStop && state.canDioUseTimeStop(enemy) && roll < 0.22) {
+      exec(enemy, p1, 'st2', false);
+      return;
+    }
+    if (!es.active && (es.cd || 0) <= 0 && (es.stamina || 0) > 4.0 && roll < 0.45) {
+      exec(enemy, p1, 'st1', false);
+      return;
+    }
+    // Знак и Кик строго требуют активного The World (единая проверка)
+    if (state.canDioUseStandSkill && state.canDioUseStandSkill(enemy, 'sp1') && dist > 160 && roll < 0.30) {
+      exec(enemy, p1, 'sp1', false);
+      return;
+    }
+    if (state.canDioUseStandSkill && state.canDioUseStandSkill(enemy, 'sp2') && dist <= 220 && roll < 0.42) {
+      exec(enemy, p1, 'sp2', false);
+      return;
+    }
+    const reach = es.active ? 180 : 115;
+    if (dist <= reach) {
+      exec(enemy, p1, roll > 0.68 ? 'kick' : 'punch', false);
+    }
+  },
+
   updateBot(state, dt) {
     const { p1, enemy, groundY } = state;
     if (!p1 || !enemy || !enemy.stand || p1.hp <= 0 || enemy.hp <= 0) return;
+
+    // В Остановке Времени замороженный бот не двигается и не действует
+    if (state.isTimeFrozenFor && state.isTimeFrozenFor(enemy)) {
+      enemy.vx = 0;
+      enemy.blocking = false;
+      return;
+    }
+
+    // Если бот попал под Road Roller — он пытается отбиваться нажатиями атаки (~3.8 клик/с)
+    if ((enemy.roadRollerTrapped || 0) > 0) {
+      enemy.vx = 0;
+      enemy.blocking = false;
+      enemy._rrBotAcc = (enemy._rrBotAcc || 0) + (3.6 + Math.random() * 0.8) * dt;
+      while (enemy._rrBotAcc >= 1) {
+        enemy._rrBotAcc -= 1;
+        enemy.roadRollerClicks = (enemy.roadRollerClicks || 0) + 1;
+      }
+      return;
+    }
 
     if (state.droppedDisc && state.droppedDisc.owner === enemy) {
       const dir = state.droppedDisc.x > enemy.x ? 1 : -1;
@@ -518,13 +603,18 @@ window.COMBAT = {
       return;
     }
 
-    if ((enemy.suspended || 0) > 0 || (enemy.choke || 0) > 0 || (enemy.wsSleepTimer || 0) > 0 || (enemy.cmoonSlamTimer || 0) > 0 || (enemy.stand.btdPhase || 0) > 0 || (enemy.oraTimer || 0) > 0) {
+    if ((enemy.suspended || 0) > 0 || (enemy.choke || 0) > 0 || (enemy.wsSleepTimer || 0) > 0 || (enemy.cmoonSlamTimer || 0) > 0 || (enemy.stand.btdPhase || 0) > 0 || (enemy.oraTimer || 0) > 0 || enemy.pickup) {
       if ((enemy.wsSleepTimer || 0) > 0) {
         enemy.wsSleepClicks = (enemy.wsSleepClicks || 0) + 4 * dt;
         if (enemy.wsSleepClicks >= 20) enemy.wsSleepTimer = 0;
       }
       enemy.vx = 0;
       enemy.blocking = false;
+      return;
+    }
+
+    if (enemy.charId === 'dio') {
+      this.updateBotDio(state, dt);
       return;
     }
 
@@ -576,31 +666,13 @@ window.COMBAT = {
     }
 
     if (!isGravSide) {
-      if (enemy.item) {
-        if (dist > 185 && dist < 520 && state.projectiles) {
-          state.projectiles.push({
-            owner: 'enemy',
-            x: enemy.x + enemy.facing * 30,
-            y: enemy.y - 75,
-            vx: enemy.facing * 620,
-            vy: -80,
-            type: enemy.item.type
-          });
-          enemy.item = null;
+      if (enemy.item && enemy.item.type !== 'bone') {
+        const maxThrow = enemy.item.type === 'brick' ? 680 : 520;
+        if (dist > 175 && dist < maxThrow && state.throwFighterItem) {
+          state.throwFighterItem(enemy, false);
         }
-      } else if (state.items && state.items.length > 0) {
-        const grabDist = (!botIsKira && es.active) ? 260 : 60;
-        for (const it of state.items) {
-          if (!it.taken && Math.abs(it.x - enemy.x) <= grabDist) {
-            it.taken = true;
-            enemy.item = it;
-            if (!botIsKira && es.active && Math.abs(it.x - enemy.x) > 65) {
-              enemy.stringPull = { x: it.x, y: it.y, timer: 0.28, maxTimer: 0.28 };
-              if (window.EFFECTS) EFFECTS.addHitSpark(it.x, it.y, '#38bdf8');
-            }
-            break;
-          }
-        }
+      } else if (!enemy.item && !enemy.pickup && state.items && state.items.length > 0 && state.startFighterPickup) {
+        state.startFighterPickup(enemy, false, W);
       }
     }
 
@@ -619,6 +691,7 @@ window.COMBAT = {
 
     enemy.aiTimer = (enemy.aiTimer || 0) - dt;
     if (enemy.aiTimer <= 0) {
+      if (es.active && (es.anim === 'slam' || es.anim === 'belly') && (es.animTimer || 0) > 0) return;
       enemy.aiTimer = 0.65 + Math.random() * 0.45;
       const roll = Math.random();
 
@@ -715,9 +788,16 @@ window.COMBAT = {
             if (window.EFFECTS) EFFECTS.addSlash(slX, slY, enemy.facing, color, isKick);
             this.hitPlayer(state, isKick ? 28 : 22, p1.x, isGravSide ? p1.y : (p1.y - 70), color, false);
           } else {
-            enemy.anim = isKick ? 'kick' : 'punch';
-            enemy.animDur = isKick ? 0.32 : 0.2;
-            enemy.animTimer = enemy.animDur;
+            if (state.canPerformBaseAttack && !state.canPerformBaseAttack(enemy)) return;
+            const baseType = isKick ? 'kick' : 'punch';
+            const baseCfg = (state.BASE_ATTACK_CONFIG && state.BASE_ATTACK_CONFIG[baseType]) || {
+              animDur: isKick ? 0.40 : 0.28,
+              cd: isKick ? 0.52 : 0.42
+            };
+            enemy.anim = baseType;
+            enemy.animDur = baseCfg.animDur;
+            enemy.animTimer = baseCfg.animDur;
+            enemy.attackCd = baseCfg.cd;
             const slX = isGravSide ? (enemy.x - gDir * 70) : (enemy.x + enemy.facing * 65);
             const slY = isGravSide ? (enemy.y + sDir * 65) : (enemy.y - 70);
             if (window.EFFECTS) EFFECTS.addSlash(slX, slY, enemy.facing, '#ffffff', isKick);

@@ -256,9 +256,13 @@ window.BACKGROUNDS = {
   },
 
   drawSideWalls(ctx, W, H, groundY, gravityDir) {
+    const tiltAbs = (window.G && window.G.currentTilt) ? Math.abs(Math.sin(window.G.currentTilt)) : 0;
+    const wallAlpha = Math.max(0, 1 - tiltAbs * 1.45);
+    if (wallAlpha <= 0.01) return;
     const wallW = 48;
     const ext = Math.max(W, H);
     ctx.save();
+    ctx.globalAlpha = wallAlpha;
     if (this.current === 'morioh') {
       const wGradL = ctx.createLinearGradient(0, 0, wallW, 0);
       wGradL.addColorStop(0, '#2e1065');
@@ -302,10 +306,10 @@ window.BACKGROUNDS = {
       }
       ctx.stroke();
       ctx.fillStyle = '#38bdf8';
-      ctx.globalAlpha = 0.45;
+      ctx.globalAlpha = 0.45 * wallAlpha;
       ctx.fillRect(wallW - 3, -ext, 3, H + ext * 2);
       ctx.fillRect(W - wallW, -ext, 3, H + ext * 2);
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = wallAlpha;
     }
 
     if (gravityDir === -1) {

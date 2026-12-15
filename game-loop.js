@@ -4,7 +4,6 @@
 
   const {
     canvas,
-    ctx,
     keys,
     remoteKeys,
     acts,
@@ -22,6 +21,9 @@
     disconnectNet,
     sendNet
   } = C;
+
+  // Создаём производительный 2D-контекст без лишнего alpha-композитинга страницы
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || C.ctx;
 
   const fighterHelpers = {
     maybeRebuildUI,
@@ -67,12 +69,14 @@
     G.projectiles = [];
     G.history = [];
     G.historyTimer = 0;
-    G.itemSpawnTimer = 5;
+    G.itemSpawnTimer = 3.0;
     G.gravityDir = 0;
     G.gravityTimer = 0;
     G.currentTilt = 0;
     G.mihFlashAlpha = 0;
     G.droppedDisc = null;
+    if (G.resetTimeStop) G.resetTimeStop();
+    G.vsIntroTimer = 3.0;
     G.net.firstSyncDone = false;
     G.net.finalStateSent = false;
     G.net.lastUiKey = '';
@@ -111,15 +115,18 @@
 
     G.items = (data.items || []).map((it) => ({
       x: it.nx * W,
-      y: G.groundY - 12,
+      y: G.groundY,
       type: it.type,
-      taken: it.taken
+      taken: it.taken,
+      beingPickedUp: Boolean(it.beingPickedUp)
     }));
     G.projectiles = (data.projectiles || []).map((pr) => ({
       x: pr.nx * W,
       y: G.groundY - pr.ny * H,
       vx: pr.vx,
       vy: pr.vy,
+      rot: pr.rot || 0,
+      rotSpeed: pr.rotSpeed || 0,
       type: pr.type,
       owner: pr.owner === 'p1' ? 'enemy' : 'p1'
     }));
@@ -139,16 +146,18 @@
     G.projectiles = [];
     G.history = [];
     G.historyTimer = 0;
-    G.itemSpawnTimer = 5;
+    G.itemSpawnTimer = 3.0;
     G.gravityDir = 0;
     G.gravityTimer = 0;
     G.currentTilt = 0;
     G.mihFlashAlpha = 0;
     G.droppedDisc = null;
+    if (G.resetTimeStop) G.resetTimeStop();
+    G.vsIntroTimer = 3.0;
     G.net.finalStateSent = false;
     G.net.lastUiKey = '';
 
-    const pool = ['jolyne', 'kira', 'pucci'].filter((id) => id !== G.charId);
+    const pool = ['jolyne', 'kira', 'pucci', 'dio'].filter((id) => id !== G.charId);
     const enemyChar = pool[Math.floor(Math.random() * pool.length)];
 
     G.p1 = createFighter(G.charId, Math.round(W * 0.25), 1, true);
@@ -175,6 +184,7 @@
   }
 
   G.startMatch = startMatch;
+  G.stepFighters = updateFighters;
 
   function pushHostSnapshot(p1, enemy) {
     if (G.gameMode !== 'online' || !G.net.isHost || !G.net.connected || !window.NET) return;
@@ -183,12 +193,14 @@
       gravityTimer: +(G.gravityTimer || 0).toFixed(2),
       host: NET.serializeFighter(p1, W, H, G.groundY),
       guest: NET.serializeFighter(enemy, W, H, G.groundY),
-      items: G.items.map((it) => ({ nx: +(it.x / W).toFixed(4), type: it.type, taken: it.taken })),
+      items: G.items.map((it) => ({ nx: +(it.x / W).toFixed(4), type: it.type, taken: it.taken, beingPickedUp: !!it.beingPickedUp })),
       projectiles: G.projectiles.map((pr) => ({
         nx: +(pr.x / W).toFixed(4),
         ny: +((G.groundY - pr.y) / H).toFixed(4),
         vx: Math.round(pr.vx),
         vy: Math.round(pr.vy),
+        rot: +(pr.rot || 0).toFixed(2),
+        rotSpeed: +(pr.rotSpeed || 0).toFixed(2),
         type: pr.type,
         owner: pr.owner
       }))
@@ -200,6 +212,7 @@
 
     if (p1.flash > 0) p1.flash = Math.max(0, p1.flash - dt);
     if (enemy.flash > 0) enemy.flash = Math.max(0, enemy.flash - dt);
+    if ((p1.attackCd || 0) > 0) p1.attackCd = Math.max(0, p1.attackCd - dt);
     if (p1.animTimer > 0) {
       p1.animTimer -= dt;
       if (p1.animTimer <= 0) p1.anim = 'idle';
@@ -246,11 +259,24 @@
     if (canMove) {
       if (p1.cmoonFlying) {
         const flySpd = 380;
-        p1.vx = kA ? -flySpd : (kD ? flySpd : 0);
-        p1.vy = (kW || kSp) ? -flySpd : (kS ? flySpd : 0);
-        if (kA) p1.facing = -1;
-        else if (kD) p1.facing = 1;
-        p1.y = Math.max(120, Math.min(G.groundY, p1.y + p1.vy * dt));
+        const gDir = G.gravityDir || 0;
+        if (gDir !== 0 && G.getGravityLayout) {
+          const layout = G.getGravityLayout(W, H);
+          const dxM = (kW || kSp) ? -gDir * flySpd : (kS ? gDir * flySpd : 0);
+          const dyM = kA ? (gDir === 1 ? flySpd : -flySpd) : (kD ? (gDir === 1 ? -flySpd : flySpd) : 0);
+          if (kA) p1.facing = -1;
+          else if (kD) p1.facing = 1;
+          p1.vx = dxM;
+          p1.vy = dyM;
+          p1.x = Math.max(layout.leftWallX + 12, Math.min(layout.rightWallX - 12, p1.x + dxM * dt));
+          p1.y = Math.max(layout.minWallY, Math.min(layout.maxWallY, p1.y + dyM * dt));
+        } else {
+          p1.vx = kA ? -flySpd : (kD ? flySpd : 0);
+          p1.vy = (kW || kSp) ? -flySpd : (kS ? flySpd : 0);
+          if (kA) p1.facing = -1;
+          else if (kD) p1.facing = 1;
+          p1.y = Math.max(110, Math.min(G.groundY, p1.y + p1.vy * dt));
+        }
       } else {
         p1.blocking = Boolean(kS && p1.onGround && p1.anim === 'idle');
         if (!p1.blocking) {
@@ -289,10 +315,14 @@
 
     for (let i = G.projectiles.length - 1; i >= 0; i--) {
       const pr = G.projectiles[i];
+      const spec = G.getItemSpec ? G.getItemSpec(pr.type) : null;
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
-      if (pr.type !== 'bullet' && (G.gravityDir || 0) === 0) {
-        pr.vy += 650 * dt;
+      if (pr.type !== 'bullet') {
+        pr.rot = (pr.rot || 0) + (pr.rotSpeed || 0) * dt;
+        if ((G.gravityDir || 0) === 0) {
+          pr.vy += (spec ? spec.gravity : 650) * dt;
+        }
       }
     }
   }
@@ -302,21 +332,53 @@
     const enemy = G.enemy;
     if (!p1 || !enemy) return;
 
+    if ((G.vsIntroTimer || 0) > 0) {
+      G.vsIntroTimer = Math.max(0, G.vsIntroTimer - dt);
+      p1.vx = 0;
+      p1.vy = 0;
+      p1.kbVx = 0;
+      p1.blocking = false;
+      enemy.vx = 0;
+      enemy.vy = 0;
+      enemy.kbVx = 0;
+      enemy.blocking = false;
+      return;
+    }
+
     if (G.mihFlashAlpha > 0) {
       G.mihFlashAlpha = Math.max(0, G.mihFlashAlpha - dt * 1.4);
     }
 
-    if ((G.gravityTimer || 0) > 0) {
+    // Таймеры и волны Остановки Времени Дио (гарантированное завершение даже во время других способностей)
+    if (G.timeStop) {
+      if (G.timeStop.waveIn > 0) G.timeStop.waveIn = Math.max(0, G.timeStop.waveIn - dt * 1.9);
+      if (G.timeStop.waveOut > 0) G.timeStop.waveOut = Math.max(0, G.timeStop.waveOut - dt * 1.9);
+      if (G.timeStop.rewindTimer > 0) G.timeStop.rewindTimer = Math.max(0, G.timeStop.rewindTimer - dt);
+      if (G.timeStop.active && !G.timeStop.isUlt) {
+        G.timeStop.timer -= dt;
+        if (G.timeStop.timer <= 0) {
+          if (G.endTimeStop) G.endTimeStop(true);
+        }
+      }
+    }
+
+    const worldFrozen = Boolean(G.timeStop && G.timeStop.active);
+
+    if (!worldFrozen && (G.gravityTimer || 0) > 0) {
       G.gravityTimer -= dt;
       if (G.gravityTimer <= 0) {
+        G.gravityTimer = 0;
         G.gravityDir = 0;
         if (G.pucciQuest) G.pucciQuest.gravObjects = [];
         [p1, enemy].forEach((f) => {
           f.vx = 0;
-          if (f.y < G.groundY - 5) {
+          f.kbVx = 0;
+          f.x = Math.max(52, Math.min(W - 52, f.x));
+          f.y = Math.max(110, Math.min(G.groundY, f.y));
+          if (f.y < G.groundY - 5 && !f.cmoonFlying) {
             f.onGround = false;
             f.vy = 0;
-          } else {
+          } else if (!f.cmoonFlying) {
             f.y = G.groundY;
             f.onGround = true;
           }
@@ -327,6 +389,9 @@
     if (p1.hp <= 0 || enemy.hp <= 0) {
       G.gravityDir = 0;
       G.gravityTimer = 0;
+      const keepRemnant = G.dioRoadRollerRemnant && !G.dioRoadRollerRemnant.fadeOut ? G.dioRoadRollerRemnant : null;
+      if (G.resetTimeStop) G.resetTimeStop();
+      if (keepRemnant) G.dioRoadRollerRemnant = keepRemnant;
       [p1, enemy].forEach((f) => {
         f.vx = 0;
         f.kbVx = 0;
@@ -340,10 +405,24 @@
         f.cmoonFlying = false;
         f.cmoonSlamTimer = 0;
         f.mihAwakenTimer = 0;
+        f.mihDashTimer = 0;
+        f.attackCd = 0;
+        f.dioOffscreen = false;
+        f.dioSign = null;
+        f.dioBarrage = null;
+        f.dioKnifeJump = 0;
+        f.dioRoadRoller = null;
+        f.dioBlood = null;
+        f.roadRollerTrapped = 0;
+        f.roadRollerClicks = 0;
+        if (f.pickup && G.cancelFighterPickup) G.cancelFighterPickup(f);
         if (f.stand) {
           f.stand.active = false;
           f.stand.mode = 0;
           f.stand.remoteActive = false;
+          f.stand.remoteMode = '';
+          f.stand.remoteTimer = 0;
+          f.stand.remoteStunTimer = 0;
           f.stand.mine = null;
           f.stand.bubble = null;
           f.stand.btdPhase = 0;
@@ -386,7 +465,7 @@
     }
 
     if (window.GAME_FIGHTERS) {
-      GAME_FIGHTERS.updatePucciEvolutionAndWorld(dt, W, H, fighterHelpers);
+      if (!worldFrozen) GAME_FIGHTERS.updatePucciEvolutionAndWorld(dt, W, H, fighterHelpers);
       GAME_FIGHTERS.updateSingleFighter(p1, enemy, dt, keys, true, W, H, fighterHelpers);
     }
 
@@ -407,49 +486,167 @@
       if (enemy.hp < 1000) enemy.hp = enemy.maxHp;
     }
 
-    [p1, enemy].forEach((victim) => {
-      if (victim.btdMarked) {
-        victim.btdCountdown -= dt;
-        if (victim.btdCountdown <= 0) {
-          victim.btdMarked = false;
-          if (window.EFFECTS) EFFECTS.addExplosion(victim.x, victim.y - 70, '#ff006e', 220);
-          victim.hp = 0;
+    if (!worldFrozen) {
+      [p1, enemy].forEach((victim) => {
+        if (victim.btdMarked) {
+          victim.btdCountdown -= dt;
+          if (victim.btdCountdown <= 0) {
+            victim.btdMarked = false;
+            if (window.EFFECTS) EFFECTS.addExplosion(victim.x, victim.y - 70, '#ff006e', 220);
+            victim.hp = 0;
+          }
         }
-      }
-    });
+      });
+    }
 
-    for (let i = G.projectiles.length - 1; i >= 0; i--) {
-      const pr = G.projectiles[i];
-      pr.x += pr.vx * dt;
-      pr.y += pr.vy * dt;
-      if (pr.type !== 'bullet' && (G.gravityDir || 0) === 0) {
-        pr.vy += 650 * dt;
-      }
+    if (!worldFrozen) {
+      for (let i = G.projectiles.length - 1; i >= 0; i--) {
+        const pr = G.projectiles[i];
+        if (pr.hitDone) {
+          G.projectiles.splice(i, 1);
+          continue;
+        }
+        const spec = G.getItemSpec ? G.getItemSpec(pr.type) : null;
+        pr.x += pr.vx * dt;
+        pr.y += pr.vy * dt;
+        if (pr.type !== 'bullet') {
+          pr.rot = (pr.rot || 0) + (pr.rotSpeed || 0) * dt;
+          if ((G.gravityDir || 0) === 0) {
+            const grav = pr.gravity !== undefined ? pr.gravity : (spec ? spec.gravity : 650);
+            pr.vy += grav * dt;
+          }
+        }
 
-      const target = pr.owner === 'p1' ? enemy : p1;
-      const attacker = pr.owner === 'p1' ? p1 : enemy;
-      const hitDistX = pr.type === 'bullet' ? 28 : 35;
-      if (Math.abs(pr.x - target.x) < hitDistX && Math.abs(pr.y - (target.y - 65)) < 55) {
-        const dmg = pr.type === 'bullet' ? 90 : (pr.type === 'brick' ? 55 : 40);
-        dealDamageToTarget(attacker, target, dmg, pr.x, pr.y, pr.type === 'bullet' ? '#fde047' : '#ffbe0b', false);
-        G.projectiles.splice(i, 1);
-        continue;
-      }
-      if (pr.y >= G.groundY || pr.x < -40 || pr.x > W + 40) {
-        G.projectiles.splice(i, 1);
+        const target = pr.owner === 'p1' ? enemy : p1;
+        const attacker = pr.owner === 'p1' ? p1 : enemy;
+        const hitDistX = pr.type === 'bullet' ? 28 : (spec ? spec.hitRadiusX : 35);
+        const hitDistY = pr.type === 'bullet' ? 55 : (spec ? spec.hitRadiusY : 55);
+        const halfH = pr.type === 'bullet' ? 3 : (spec ? spec.halfH : 6);
+
+        if (Math.abs(pr.x - target.x) < hitDistX && Math.abs(pr.y - (target.y - 65)) < hitDistY) {
+          pr.hitDone = true;
+          const dmg = pr.type === 'bullet' ? 90 : (spec ? spec.damage : (pr.type === 'brick' ? 55 : 40));
+          const isHeavy = pr.type === 'crate';
+          const hitCol = pr.type === 'bullet' ? '#fde047' : (pr.type === 'crate' ? '#d4a373' : '#c85a3a');
+          dealDamageToTarget(attacker, target, dmg, pr.x, pr.y, hitCol, false);
+          if (isHeavy) {
+            applyExplosionKnockback(target, pr.x, spec ? spec.knockback : 360);
+          }
+          if (window.EFFECTS) {
+            if (pr.type === 'crate' && EFFECTS.addCrateShatter) {
+              EFFECTS.addCrateShatter(pr.x, pr.y, pr.vx, pr.vy);
+            } else if (pr.type === 'brick' && EFFECTS.addBrickShatter) {
+              EFFECTS.addBrickShatter(pr.x, pr.y, pr.vx, pr.vy);
+            }
+          }
+          G.projectiles.splice(i, 1);
+          continue;
+        }
+
+        const hitGround = pr.y + halfH >= G.groundY;
+        const hitWall = pr.x < 18 || pr.x > W - 18;
+        if (hitGround || hitWall) {
+          if (window.EFFECTS) {
+            const sx = Math.max(22, Math.min(W - 22, pr.x));
+            const sy = Math.min(G.groundY - 4, pr.y);
+            if (pr.type === 'crate' && EFFECTS.addCrateShatter) {
+              EFFECTS.addCrateShatter(sx, sy, pr.vx, pr.vy);
+            } else if (pr.type === 'brick' && EFFECTS.addBrickShatter) {
+              EFFECTS.addBrickShatter(sx, sy, pr.vx, pr.vy);
+            }
+          }
+          G.projectiles.splice(i, 1);
+        }
       }
     }
 
-    G.itemSpawnTimer -= dt;
+    // Ножи Дио: плавно занимают позиции вокруг врага, замирают до окончания ОВ, затем синхронно ускоряются к цели (65 урона каждый)
+    if (G.dioKnives && G.dioKnives.length > 0) {
+      for (let i = G.dioKnives.length - 1; i >= 0; i--) {
+        const kn = G.dioKnives[i];
+        if (kn.frozen) {
+          if ((kn.spawnProg || 0) < 1) {
+            kn.spawnProg = Math.min(1, (kn.spawnProg || 0) + dt * 4.4);
+            const ease = 1 - Math.pow(1 - kn.spawnProg, 3);
+            kn.x = kn.startX + (kn.targetX - kn.startX) * ease;
+            kn.y = kn.startY + (kn.targetY - kn.startY) * ease;
+          }
+          continue;
+        }
+        kn.accel = Math.min(1.4, (kn.accel || 0.55) + dt * 5.0);
+        kn.x += kn.vx * kn.accel * dt;
+        kn.y += kn.vy * kn.accel * dt;
+        const target = kn.owner === 'p1' ? enemy : p1;
+        const attacker = kn.owner === 'p1' ? p1 : enemy;
+        if (!kn.hitDone && target && target.hp > 0 && Math.abs(kn.x - target.x) < 34 && Math.abs(kn.y - (target.y - 65)) < 64) {
+          kn.hitDone = true;
+          dealDamageToTarget(attacker, target, kn.dmg || 65, kn.x, kn.y, '#e2e8f0', false);
+          if (window.EFFECTS) EFFECTS.addSlash(kn.x, kn.y, kn.vx >= 0 ? 1 : -1, '#e2e8f0', false);
+          const removed = G.dioKnives.splice(i, 1)[0];
+          if (G.releaseDioKnife) G.releaseDioKnife(removed);
+          continue;
+        }
+        if (kn.y >= G.groundY || kn.x < -60 || kn.x > W + 60 || kn.y < -120) {
+          const removed = G.dioKnives.splice(i, 1)[0];
+          if (G.releaseDioKnife) G.releaseDioKnife(removed);
+        }
+      }
+    }
+
+    // Целый асфальтоукладчик после завершения Road Roller (не разрушается!)
+    if (G.dioRoadRollerRemnant) {
+      const rem = G.dioRoadRollerRemnant;
+      if (rem.fadeOut) {
+        rem.timer -= dt;
+        rem.x -= (rem.facing || 1) * 42 * dt;
+        rem.alpha = Math.max(0, rem.timer / Math.max(0.1, rem.maxTimer || 1.4));
+        if (rem.timer <= 0) {
+          G.dioRoadRollerRemnant = null;
+        }
+      }
+    }
+
+    // Отброшенное тело Джозефа после трансформации High DIO: летит по дуге и рассыпается
+    if (G.dioJosephBody) {
+      const jb = G.dioJosephBody;
+      jb.timer -= dt;
+      jb.x += jb.vx * dt;
+      jb.y += jb.vy * dt;
+      jb.vy += 880 * dt;
+      jb.rot += jb.vr * dt;
+      if (jb.y >= G.groundY - 12 || jb.x < 24 || jb.x > W - 24 || jb.timer <= 0) {
+        if (window.EFFECTS && EFFECTS.addJosephShatter) {
+          EFFECTS.addJosephShatter(Math.max(24, Math.min(W - 24, jb.x)), Math.min(G.groundY - 10, jb.y));
+        }
+        G.dioJosephBody = null;
+      }
+    }
+
+    if (!worldFrozen) G.itemSpawnTimer -= dt;
     if (G.itemSpawnTimer <= 0) {
-      G.itemSpawnTimer = 9.0;
-      const activeItems = G.items.filter((it) => !it.taken);
-      if (activeItems.length < 2) {
+      G.itemSpawnTimer = 7.5;
+      const activeItems = G.items.filter((it) => !it.taken && !it.beingPickedUp);
+      if (activeItems.length < 3) {
+        const hasCrate = activeItems.some((it) => it.type === 'crate');
+        const hasBrick = activeItems.some((it) => it.type === 'brick');
+        let nextType = Math.random() < 0.5 ? 'crate' : 'brick';
+        if (!hasCrate && hasBrick) nextType = 'crate';
+        else if (hasCrate && !hasBrick) nextType = 'brick';
+
+        let spawnX = Math.round(W * (0.2 + Math.random() * 0.6));
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const cand = Math.round(W * (0.18 + Math.random() * 0.64));
+          if (!activeItems.some((it) => Math.abs(it.x - cand) < 70)) {
+            spawnX = cand;
+            break;
+          }
+        }
         G.items.push({
-          x: Math.round(W * (0.2 + Math.random() * 0.6)),
-          y: G.groundY - 12,
-          type: Math.random() < 0.5 ? 'brick' : 'scrap',
-          taken: false
+          x: spawnX,
+          y: G.groundY,
+          type: nextType,
+          taken: false,
+          beingPickedUp: false
         });
       }
     }
@@ -464,68 +661,90 @@
     }
   }
 
+  let _hudCache = {};
+  function setTextCached(id, val) {
+    if (_hudCache[id] === val) return;
+    _hudCache[id] = val;
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  }
+  function setWidthCached(id, val) {
+    if (_hudCache[id] === val) return;
+    _hudCache[id] = val;
+    const el = document.getElementById(id);
+    if (el) el.style.width = val;
+  }
+
   function updateHUD() {
     const p1 = G.p1;
     const enemy = G.enemy;
     if (!p1 || !enemy) return;
 
-    const p1Name = document.getElementById('p1-name');
-    const p1HpText = document.getElementById('p1-hp-text');
-    const p1HpBar = document.getElementById('p1-hp-bar');
-    const p1StamText = document.getElementById('p1-stamina-text');
-    const p1StamBar = document.getElementById('p1-stamina-bar');
-    const p1UltText = document.getElementById('p1-ult-text');
-    const p1UltBar = document.getElementById('p1-ult-bar');
-
-    if (p1Name) p1Name.textContent = p1.name;
-    if (p1HpText) p1HpText.textContent = `${Math.ceil(p1.hp)} / ${p1.maxHp}`;
-    if (p1HpBar) p1HpBar.style.width = `${Math.max(0, (p1.hp / p1.maxHp) * 100)}%`;
+    setTextCached('p1-name', p1.name);
+    setTextCached('p1-hp-text', `${Math.ceil(p1.hp)} / ${p1.maxHp}`);
+    setWidthCached('p1-hp-bar', `${Math.max(0, (p1.hp / p1.maxHp) * 100).toFixed(1)}%`);
 
     if (p1.charId === 'pucci' && (p1.pucciStage || 1) === 3) {
       if ((p1.mihAwakenTimer || 0) > 0) {
-        if (p1StamText) p1StamText.textContent = 'MADE IN HEAVEN!';
-        if (p1StamBar) p1StamBar.style.width = '100%';
-        if (p1UltText) p1UltText.textContent = `ПРОБУЖДЕНИЕ: ${p1.mihAwakenTimer.toFixed(1)}с`;
-        if (p1UltBar) p1UltBar.style.width = `${((4.0 - p1.mihAwakenTimer) / 4.0) * 100}%`;
+        setTextCached('p1-stamina-text', 'MADE IN HEAVEN!');
+        setWidthCached('p1-stamina-bar', '100%');
+        setTextCached('p1-ult-text', `ПРОБУЖДЕНИЕ: ${p1.mihAwakenTimer.toFixed(1)}с`);
+        setWidthCached('p1-ult-bar', `${(((4.0 - p1.mihAwakenTimer) / 4.0) * 100).toFixed(1)}%`);
       } else {
-        if (p1StamText) p1StamText.textContent = `УСКОРЕНИЕ: ${Math.floor(p1.mihTime || 0)}/25с`;
-        if (p1StamBar) p1StamBar.style.width = `${Math.min(100, ((p1.mihTime || 0) / 25) * 100)}%`;
-        if (p1UltText) p1UltText.textContent = (p1.mihTime || 0) >= 14 ? 'РЫВКИ АКТИВНЫ' : `ЖДИТЕ 14с (${Math.floor(p1.mihTime || 0)}с)`;
-        if (p1UltBar) p1UltBar.style.width = `${Math.min(100, ((p1.mihTime || 0) / 14) * 100)}%`;
+        setTextCached('p1-stamina-text', `УСКОРЕНИЕ: ${Math.floor(p1.mihTime || 0)}/25с`);
+        setWidthCached('p1-stamina-bar', `${Math.min(100, ((p1.mihTime || 0) / 25) * 100).toFixed(1)}%`);
+        setTextCached('p1-ult-text', (p1.mihTime || 0) >= 14 ? 'РЫВКИ АКТИВНЫ' : `ЖДИТЕ 14с (${Math.floor(p1.mihTime || 0)}с)`);
+        setWidthCached('p1-ult-bar', `${Math.min(100, ((p1.mihTime || 0) / 14) * 100).toFixed(1)}%`);
       }
     } else {
-      if (p1StamText) p1StamText.textContent = `${p1.stand.stamina.toFixed(1)}s`;
-      if (p1StamBar) p1StamBar.style.width = `${(p1.stand.stamina / p1.stand.maxStamina) * 100}%`;
+      setTextCached('p1-stamina-text', `${p1.stand.stamina.toFixed(1)}s`);
+      setWidthCached('p1-stamina-bar', `${((p1.stand.stamina / p1.stand.maxStamina) * 100).toFixed(1)}%`);
 
       const ultClamped = Math.min(p1.hits, p1.ultReq);
-      if (p1UltText) {
-        p1UltText.textContent = ultClamped >= p1.ultReq ? 'ГОТОВО [O/R]' : `${ultClamped} / ${p1.ultReq}`;
+      if (p1.charId === 'dio' && G.canDioBloodDrain && G.canDioBloodDrain(p1)) {
+        setTextCached('p1-ult-text', 'КРОВЬ ДЖОЗЕФА [O/R]');
+        setWidthCached('p1-ult-bar', '100%');
+      } else {
+        setTextCached('p1-ult-text', ultClamped >= p1.ultReq ? 'ГОТОВО [O/R]' : `${ultClamped} / ${p1.ultReq}`);
+        setWidthCached('p1-ult-bar', `${((ultClamped / p1.ultReq) * 100).toFixed(1)}%`);
       }
-      if (p1UltBar) p1UltBar.style.width = `${(ultClamped / p1.ultReq) * 100}%`;
     }
 
-    const enName = document.getElementById('enemy-name');
-    const enHpText = document.getElementById('enemy-hp-text');
-    const enHpBar = document.getElementById('enemy-hp-bar');
-    const enStamBar = document.getElementById('enemy-stamina-bar');
+    setTextCached('enemy-name', enemy.name);
+    setTextCached('enemy-hp-text', `${Math.ceil(enemy.hp)} / ${enemy.maxHp}`);
+    setWidthCached('enemy-hp-bar', `${Math.max(0, (enemy.hp / enemy.maxHp) * 100).toFixed(1)}%`);
+    setWidthCached('enemy-stamina-bar', `${((enemy.stand.stamina / enemy.stand.maxStamina) * 100).toFixed(1)}%`);
 
-    if (enName) enName.textContent = enemy.name;
-    if (enHpText) enHpText.textContent = `${Math.ceil(enemy.hp)} / ${enemy.maxHp}`;
-    if (enHpBar) enHpBar.style.width = `${Math.max(0, (enemy.hp / enemy.maxHp) * 100)}%`;
-    if (enStamBar) enStamBar.style.width = `${(enemy.stand.stamina / enemy.stand.maxStamina) * 100}%`;
-
-    const banner = document.getElementById('status-banner');
-    if (banner) {
-      const parts = [];
-      if (G.gameMode === 'online' && G.net.roomCode) {
-        const modeTag = (window.NET && NET.p2pReady) ? 'P2P' : 'MQTT';
-        parts.push(`ОНЛАЙН [${modeTag}] (${G.net.roomCode})`);
-      }
-      if (enemy.btdMarked) parts.push(`BTD: ${enemy.btdCountdown.toFixed(1)}с`);
-      if (p1.btdMarked) parts.push(`ВНИМАНИЕ BTD: ${p1.btdCountdown.toFixed(1)}с`);
-      if ((p1.discStolenTimer || 0) > 0) parts.push(`ДИСК УКРАДЕН: ${p1.discStolenTimer.toFixed(1)}с`);
-      banner.textContent = parts.join(' • ');
+    const parts = [];
+    if (G.gameMode === 'online' && G.net.roomCode) {
+      const modeTag = (window.NET && NET.p2pReady) ? 'P2P' : 'MQTT';
+      parts.push(`ОНЛАЙН [${modeTag}] (${G.net.roomCode})`);
     }
+    if (enemy.btdMarked) parts.push(`BTD: ${enemy.btdCountdown.toFixed(1)}с`);
+    if (p1.btdMarked) parts.push(`ВНИМАНИЕ BTD: ${p1.btdCountdown.toFixed(1)}с`);
+    if ((p1.discStolenTimer || 0) > 0) parts.push(`ДИСК УКРАДЕН: ${p1.discStolenTimer.toFixed(1)}с`);
+    if (G.timeStop && G.timeStop.active && !G.timeStop.isUlt) {
+      parts.push(`ZA WARUDO: ${Math.max(0, G.timeStop.timer).toFixed(1)}с`);
+    }
+    if ((p1.roadRollerTrapped || 0) > 0) {
+      parts.push(`ROAD ROLLER! ЖМИ [J/K]: ${p1.roadRollerClicks || 0}/${p1.roadRollerReq || 25} (${p1.roadRollerTrapped.toFixed(1)}с)`);
+    } else if ((enemy.roadRollerTrapped || 0) > 0) {
+      parts.push(`ROAD ROLLER: ${enemy.roadRollerClicks || 0}/${enemy.roadRollerReq || 25} (${enemy.roadRollerTrapped.toFixed(1)}с)`);
+    }
+    setTextCached('status-banner', parts.join(' • '));
+  }
+
+  function updateEffectsWithCap(dt) {
+    if (typeof EFFECTS === 'undefined') return;
+    if (EFFECTS.sparks && EFFECTS.sparks.length > 36) EFFECTS.sparks.splice(0, EFFECTS.sparks.length - 36);
+    if (EFFECTS.blood && EFFECTS.blood.length > 34) EFFECTS.blood.splice(0, EFFECTS.blood.length - 34);
+    if (EFFECTS.oraFists && EFFECTS.oraFists.length > 14) EFFECTS.oraFists.splice(0, EFFECTS.oraFists.length - 14);
+    if (EFFECTS.waves && EFFECTS.waves.length > 10) EFFECTS.waves.splice(0, EFFECTS.waves.length - 10);
+    if (EFFECTS.slashes && EFFECTS.slashes.length > 12) EFFECTS.slashes.splice(0, EFFECTS.slashes.length - 12);
+    if (EFFECTS.debris && EFFECTS.debris.length > 64) EFFECTS.debris.splice(0, EFFECTS.debris.length - 64);
+    if (EFFECTS.dust && EFFECTS.dust.length > 36) EFFECTS.dust.splice(0, EFFECTS.dust.length - 36);
+    const worldFrozen = Boolean(G.timeStop && G.timeStop.active);
+    if (EFFECTS.update) EFFECTS.update(dt, worldFrozen);
   }
 
   let lastTime = performance.now();
@@ -536,28 +755,16 @@
 
     if (G.mode === 'play') {
       updateFighters(dt);
-      if (typeof EFFECTS !== 'undefined' && EFFECTS.update) EFFECTS.update(dt);
+      updateEffectsWithCap(dt);
       updateHUD();
-    }
+      if (typeof RENDER !== 'undefined' && RENDER.drawScene) RENDER.drawScene(ctx, W, H, G);
 
-    if (typeof RENDER !== 'undefined' && RENDER.drawScene) RENDER.drawScene(ctx, W, H, G);
-
-    const drawPull = (fighter) => {
-      if (!fighter || !fighter.stringPull) return;
-      const sp = fighter.stringPull;
-      ctx.save();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(fighter.x + fighter.facing * 22, fighter.y - 84);
-      ctx.lineTo(sp.x, sp.y);
-      ctx.stroke();
-      ctx.restore();
-    };
-
-    if (G.mode === 'play') {
-      drawPull(G.p1);
-      drawPull(G.enemy);
+      if ((G.vsIntroTimer || 0) <= 0) {
+        if (window.EFFECTS && EFFECTS.drawItemStringPull) {
+          EFFECTS.drawItemStringPull(ctx, G.p1);
+          EFFECTS.drawItemStringPull(ctx, G.enemy);
+        }
+      }
     }
 
     requestAnimationFrame(loop);
@@ -576,7 +783,7 @@
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       e.preventDefault();
     }
-    if (e.repeat) return;
+    if (e.repeat || (G.vsIntroTimer || 0) > 0) return;
 
     switch (e.code) {
       case 'KeyW':
@@ -622,7 +829,10 @@
 
     function returnToMenu() {
       disconnectNet();
+      if (G.resetTimeStop) G.resetTimeStop();
       G.mode = 'select';
+      G.vsIntroTimer = 0;
+      _hudCache = {};
       setBattleUiVisible(false);
       const sel = document.getElementById('select-screen');
       const go = document.getElementById('gameover-screen');
@@ -643,6 +853,7 @@
       btnRematch.dataset.bound = '1';
       btnRematch.addEventListener('click', () => {
         blurActive();
+        _hudCache = {};
         if (G.gameMode === 'online') {
           if (G.net.isHost && G.enemy) {
             startOnlineMatch(true, G.charId, G.enemy.charId);

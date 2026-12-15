@@ -7,6 +7,28 @@ window.EFFECTS = {
   blood: [],
   oraFists: [],
   menacing: [],
+  debris: [],
+  dust: [],
+  _pools: {
+    waves: [],
+    slashes: [],
+    sparks: [],
+    blood: [],
+    oraFists: [],
+    dust: []
+  },
+  _tsVigGrad: null,
+  _tsVigKey: '',
+
+  _acquire(kind) {
+    const p = this._pools[kind];
+    return (p && p.length > 0) ? p.pop() : {};
+  },
+
+  _release(kind, obj) {
+    const p = this._pools[kind];
+    if (p && p.length < 48) p.push(obj);
+  },
 
   shake(power, dur) {
     this.shakePower = Math.max(this.shakePower, power);
@@ -15,10 +37,10 @@ window.EFFECTS = {
 
   addSlash(x, y, facing, color, isKick = false) {
     const gDir = (window.G && window.G.gravityDir) ? window.G.gravityDir : 0;
-    this.slashes.push({
-      x, y, facing, color, isKick, gDir,
-      life: 0.22, maxLife: 0.22
-    });
+    const sl = this._acquire('slashes');
+    sl.x = x; sl.y = y; sl.facing = facing; sl.color = color; sl.isKick = isKick; sl.gDir = gDir;
+    sl.life = 0.22; sl.maxLife = 0.22;
+    this.slashes.push(sl);
     if (!isKick && (color === '#38bdf8' || color === '#ff70a6' || color === '#4ade80' || color === '#fde047' || color === '#e2e8f0')) {
       this.addOraFist(x - (gDir === 0 ? facing * 15 : 0), y - (gDir !== 0 ? facing * (-gDir) * 15 : 0), facing, color);
     }
@@ -54,7 +76,7 @@ window.EFFECTS = {
         size: 10 + Math.random() * 4,
         life: 0.22 + Math.random() * 0.1,
         maxLife: 0.32,
-        text: Math.random() < 0.35 ? (isKira ? 'SHIBOBO!' : (color === '#38bdf8' ? 'ORA!' : 'USHAA!')) : ''
+        text: Math.random() < 0.35 ? (isKira ? 'SHIBOBO!' : (color === '#38bdf8' ? 'ORA!' : ((color === '#fde047' || color === '#facc15') ? 'MUDA!' : 'USHAA!'))) : ''
       });
     }
   },
@@ -100,23 +122,55 @@ window.EFFECTS = {
 
   addHitSpark(x, y, color) {
     this.shake(5.5, 0.14);
-    this.waves.push({
-      x, y, color, r: 5, maxR: 50,
-      life: 0.18, maxLife: 0.18
-    });
-    this.addBlood(x, y, 12, 0.95);
-    for (let i = 0; i < 10; i++) {
+    const w = this._acquire('waves');
+    w.x = x; w.y = y; w.color = color; w.r = 5; w.maxR = 50; w.life = 0.18; w.maxLife = 0.18;
+    this.waves.push(w);
+    const inTs = Boolean(window.G && G.timeStop && G.timeStop.active);
+    // В Остановке Времени ограничиваем число одновременно спавнящихся частиц ради стабильного FPS
+    this.addBlood(x, y, inTs ? 4 : 10, 0.9);
+    const sparkCount = inTs ? 5 : 9;
+    for (let i = 0; i < sparkCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 95 + Math.random() * 185;
-      this.sparks.push({
-        x, y,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        color,
-        size: 2.5 + Math.random() * 2.5,
-        life: 0.25 + Math.random() * 0.2,
-        gravity: 220
-      });
+      const sp = this._acquire('sparks');
+      sp.x = x; sp.y = y;
+      sp.vx = Math.cos(ang) * spd;
+      sp.vy = Math.sin(ang) * spd;
+      sp.color = color;
+      sp.size = 2.5 + Math.random() * 2.5;
+      sp.life = 0.25 + Math.random() * 0.2;
+      sp.gravity = 220;
+      this.sparks.push(sp);
+    }
+  },
+
+  addGroundImpactDust(x, groundY, intensity = 1) {
+    const count = Math.max(3, Math.round(5 * intensity));
+    for (let i = 0; i < count; i++) {
+      const side = (i % 2 === 0 ? -1 : 1);
+      const d = this._acquire('dust');
+      d.x = x + side * (22 + Math.random() * 68);
+      d.y = groundY - 4 - Math.random() * 10;
+      d.vx = side * (45 + Math.random() * 95) * intensity;
+      d.vy = -18 - Math.random() * 42;
+      d.r = 7 + Math.random() * 8 * intensity;
+      d.grow = 20 + Math.random() * 14;
+      d.color = i % 2 === 0 ? 'rgba(203, 213, 225, 0.45)' : 'rgba(148, 163, 184, 0.36)';
+      d.life = 0.36 + Math.random() * 0.24;
+      d.maxLife = 0.60;
+      this.dust.push(d);
+    }
+    for (let i = 0; i < 4; i++) {
+      const sp = this._acquire('sparks');
+      sp.x = x + (Math.random() - 0.5) * 110;
+      sp.y = groundY - 4;
+      sp.vx = (Math.random() - 0.5) * 240;
+      sp.vy = -80 - Math.random() * 140;
+      sp.color = i % 2 === 0 ? '#fde047' : '#cbd5e1';
+      sp.size = 2.4 + Math.random() * 2.2;
+      sp.life = 0.22 + Math.random() * 0.16;
+      sp.gravity = 480;
+      this.sparks.push(sp);
     }
   },
 
@@ -130,7 +184,306 @@ window.EFFECTS = {
     });
   },
 
-  update(dt) {
+  addStringLatch(x, y) {
+    this.waves.push({
+      x, y, color: '#38bdf8', r: 4, maxR: 34,
+      life: 0.22, maxLife: 0.22
+    });
+    for (let i = 0; i < 8; i++) {
+      const ang = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.4;
+      const spd = 65 + Math.random() * 110;
+      this.sparks.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        color: i % 2 === 0 ? '#e0f2fe' : '#38bdf8',
+        size: 2.2 + Math.random() * 2,
+        life: 0.22 + Math.random() * 0.14,
+        gravity: 90
+      });
+    }
+  },
+
+  addCrateShatter(x, y, impactVx = 0, impactVy = 0) {
+    this.shake(10, 0.28);
+    this.waves.push({
+      x, y, color: '#e9c46a', r: 8, maxR: 68,
+      life: 0.28, maxLife: 0.28
+    });
+
+    const dirX = Math.abs(impactVx) > 20 ? Math.sign(impactVx) : (Math.random() < 0.5 ? 1 : -1);
+
+    // 6 крупных деревянных досок с текстурой и гвоздями
+    const woodColors = ['#c88b4b', '#b27438', '#d89e5c', '#9c612b', '#a86b32'];
+    for (let i = 0; i < 6; i++) {
+      const spread = (Math.random() - 0.5) * 2.2;
+      const baseAng = -Math.PI * 0.5 + spread + dirX * 0.25;
+      const spd = 150 + Math.random() * 220;
+      this.debris.push({
+        kind: 'plank',
+        x: x + (Math.random() - 0.5) * 22,
+        y: y + (Math.random() - 0.5) * 20,
+        vx: Math.cos(baseAng) * spd + impactVx * 0.16,
+        vy: Math.sin(baseAng) * spd - 90,
+        w: 16 + Math.random() * 12,
+        h: 5.5 + Math.random() * 3.5,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 14,
+        color: woodColors[i % woodColors.length],
+        stroke: '#4a2b13',
+        gravity: 940,
+        bounces: 1,
+        life: 0.78 + Math.random() * 0.36,
+        maxLife: 1.14
+      });
+    }
+
+    // 10 острых деревянных щепок
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI * 0.1 - Math.random() * Math.PI * 0.8 + (Math.random() - 0.5) * 0.8;
+      const spd = 180 + Math.random() * 260;
+      this.debris.push({
+        kind: 'splinter',
+        x: x + (Math.random() - 0.5) * 18,
+        y: y + (Math.random() - 0.5) * 16,
+        vx: Math.cos(ang) * spd + impactVx * 0.14,
+        vy: Math.sin(ang) * spd - 65,
+        w: 8 + Math.random() * 7,
+        h: 2.2 + Math.random() * 1.8,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 22,
+        color: i % 2 === 0 ? '#ddb892' : '#9c612b',
+        stroke: '#3f230d',
+        gravity: 860,
+        bounces: 0,
+        life: 0.55 + Math.random() * 0.3,
+        maxLife: 0.85
+      });
+    }
+
+    // 7 облачков древесной пыли
+    for (let i = 0; i < 7; i++) {
+      this.dust.push({
+        x: x + (Math.random() - 0.5) * 26,
+        y: y + (Math.random() - 0.5) * 22,
+        vx: (Math.random() - 0.5) * 75 + impactVx * 0.08,
+        vy: -25 - Math.random() * 55,
+        r: 9 + Math.random() * 10,
+        grow: 24 + Math.random() * 18,
+        color: i % 2 === 0 ? 'rgba(218, 194, 158, 0.52)' : 'rgba(180, 152, 118, 0.42)',
+        life: 0.45 + Math.random() * 0.28,
+        maxLife: 0.73
+      });
+    }
+  },
+
+  addBrickShatter(x, y, impactVx = 0, impactVy = 0) {
+    this.shake(5.5, 0.14);
+    this.waves.push({
+      x, y, color: '#e07a5f', r: 5, maxR: 42,
+      life: 0.18, maxLife: 0.18
+    });
+
+    const impactDirX = Math.abs(impactVx) > 20 ? -Math.sign(impactVx) : (Math.random() < 0.5 ? 1 : -1);
+    const brickColors = ['#b84a33', '#9e3622', '#c85a3a', '#7f2718'];
+
+    // 6 осколков кирпича, разлетающихся с учётом направления удара
+    for (let i = 0; i < 6; i++) {
+      const cone = (Math.random() - 0.5) * 1.6;
+      const spd = 140 + Math.random() * 210;
+      const vx = impactDirX * (60 + Math.random() * 170) + Math.cos(cone) * spd * 0.45;
+      const vy = -90 - Math.random() * 160 + impactVy * 0.15;
+      this.debris.push({
+        kind: 'brick_chunk',
+        x: x + (Math.random() - 0.5) * 12,
+        y: y + (Math.random() - 0.5) * 10,
+        vx,
+        vy,
+        w: 6 + Math.random() * 5,
+        h: 4.5 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 24,
+        color: brickColors[i % brickColors.length],
+        stroke: '#3b120b',
+        gravity: 980,
+        bounces: 1,
+        life: 0.52 + Math.random() * 0.26,
+        maxLife: 0.78
+      });
+    }
+
+    // 12 мелких частиц кирпичной крошки
+    for (let i = 0; i < 12; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 90 + Math.random() * 210;
+      this.debris.push({
+        kind: 'crumb',
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: Math.cos(ang) * spd + impactDirX * 55,
+        vy: Math.sin(ang) * spd - 60,
+        w: 2.2 + Math.random() * 2.2,
+        h: 2.0 + Math.random() * 2.0,
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 18,
+        color: i % 2 === 0 ? '#d66549' : '#6b2215',
+        stroke: '',
+        gravity: 860,
+        bounces: 0,
+        life: 0.34 + Math.random() * 0.22,
+        maxLife: 0.56
+      });
+    }
+
+    // 5 кратковременных облачков кирпичной пыли
+    for (let i = 0; i < 5; i++) {
+      this.dust.push({
+        x: x + (Math.random() - 0.5) * 16,
+        y: y + (Math.random() - 0.5) * 14,
+        vx: impactDirX * (25 + Math.random() * 45) + (Math.random() - 0.5) * 40,
+        vy: -18 - Math.random() * 38,
+        r: 6 + Math.random() * 7,
+        grow: 20 + Math.random() * 14,
+        color: i % 2 === 0 ? 'rgba(205, 118, 92, 0.46)' : 'rgba(186, 174, 168, 0.38)',
+        life: 0.28 + Math.random() * 0.16,
+        maxLife: 0.44
+      });
+    }
+  },
+
+  addCarCrash(x, y, dir = 1) {
+    this.shake(14, 0.38);
+    if (window.SOUND && SOUND.playMetalCrash) SOUND.playMetalCrash(true);
+
+    this.waves.push({
+      x, y, color: '#f97316', r: 10, maxR: 105,
+      life: 0.36, maxLife: 0.36
+    });
+
+    // Разлёт элементов автомобиля: капот, двери, бампер и колёса
+    const panelColors = ['#dc2626', '#991b1b', '#e2e8f0', '#475569', '#ef4444'];
+    for (let i = 0; i < 7; i++) {
+      const ang = (Math.random() - 0.5) * 2.4;
+      const spd = 180 + Math.random() * 260;
+      const vx = -dir * (110 + Math.random() * 210) + Math.cos(ang) * spd * 0.4;
+      const vy = Math.sin(ang) * spd;
+      this.debris.push({
+        kind: i < 2 ? 'car_wheel' : 'car_panel',
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (Math.random() - 0.5) * 34,
+        vx,
+        vy,
+        w: i < 2 ? 15 : (16 + Math.random() * 14),
+        h: i < 2 ? 15 : (7 + Math.random() * 6),
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 16,
+        color: panelColors[i % panelColors.length],
+        stroke: '#0f172a',
+        gravity: 340,
+        bounces: 0,
+        life: 0.72 + Math.random() * 0.32,
+        maxLife: 1.04
+      });
+    }
+
+    // Огненно-металлические искры удара
+    for (let i = 0; i < 16; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 160 + Math.random() * 320;
+      this.sparks.push({
+        x, y,
+        vx: -dir * 90 + Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        color: i % 2 === 0 ? '#fde047' : '#f97316',
+        size: 3 + Math.random() * 3.5,
+        life: 0.35 + Math.random() * 0.25,
+        gravity: 220
+      });
+    }
+
+    // Плотный дым и пыль от столкновения машины
+    for (let i = 0; i < 9; i++) {
+      this.dust.push({
+        x: x + (Math.random() - 0.5) * 30,
+        y: y + (Math.random() - 0.5) * 40,
+        vx: -dir * (30 + Math.random() * 80) + (Math.random() - 0.5) * 45,
+        vy: (Math.random() - 0.5) * 90,
+        r: 12 + Math.random() * 12,
+        grow: 32 + Math.random() * 20,
+        color: i % 2 === 0 ? 'rgba(100, 116, 139, 0.52)' : 'rgba(203, 213, 225, 0.42)',
+        life: 0.52 + Math.random() * 0.32,
+        maxLife: 0.84
+      });
+    }
+  },
+
+  addScrapCrash(x, y, dir = 1) {
+    this.shake(8.5, 0.24);
+    if (window.SOUND && SOUND.playMetalCrash) SOUND.playMetalCrash(false);
+
+    this.waves.push({
+      x, y, color: '#94a3b8', r: 8, maxR: 72,
+      life: 0.28, maxLife: 0.28
+    });
+
+    // Разлёт отдельных металлических деталей: балки, шестерни, трубы и обломки
+    const metalColors = ['#94a3b8', '#64748b', '#cbd5e1', '#78350f', '#475569'];
+    for (let i = 0; i < 11; i++) {
+      const ang = (Math.random() - 0.5) * 2.6;
+      const spd = 140 + Math.random() * 230;
+      const vx = -dir * (85 + Math.random() * 180) + Math.cos(ang) * spd * 0.45;
+      const vy = Math.sin(ang) * spd;
+      const kind = i % 3 === 0 ? 'metal_gear' : 'metal_bar';
+      this.debris.push({
+        kind,
+        x: x + (Math.random() - 0.5) * 26,
+        y: y + (Math.random() - 0.5) * 28,
+        vx,
+        vy,
+        w: kind === 'metal_gear' ? (10 + Math.random() * 5) : (12 + Math.random() * 14),
+        h: kind === 'metal_gear' ? (10 + Math.random() * 5) : (3.5 + Math.random() * 3.5),
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 22,
+        color: metalColors[i % metalColors.length],
+        stroke: '#0f172a',
+        gravity: 300,
+        bounces: 0,
+        life: 0.62 + Math.random() * 0.3,
+        maxLife: 0.92
+      });
+    }
+
+    // Яркие искры от скрежета металла
+    for (let i = 0; i < 14; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 130 + Math.random() * 260;
+      this.sparks.push({
+        x, y,
+        vx: -dir * 70 + Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        color: i % 2 === 0 ? '#fef08a' : '#38bdf8',
+        size: 2.4 + Math.random() * 2.6,
+        life: 0.28 + Math.random() * 0.22,
+        gravity: 180
+      });
+    }
+
+    for (let i = 0; i < 6; i++) {
+      this.dust.push({
+        x: x + (Math.random() - 0.5) * 22,
+        y: y + (Math.random() - 0.5) * 26,
+        vx: -dir * (25 + Math.random() * 55) + (Math.random() - 0.5) * 35,
+        vy: (Math.random() - 0.5) * 65,
+        r: 8 + Math.random() * 9,
+        grow: 22 + Math.random() * 14,
+        color: 'rgba(148, 163, 184, 0.42)',
+        life: 0.38 + Math.random() * 0.22,
+        maxLife: 0.60
+      });
+    }
+  },
+
+  update(dt, worldFrozen = false) {
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
       if (this.shakeTimer === 0) this.shakePower = 0;
@@ -139,11 +492,18 @@ window.EFFECTS = {
       const w = this.waves[i];
       w.life -= dt;
       w.r = w.maxR * (1 - w.life / w.maxLife);
-      if (w.life <= 0) this.waves.splice(i, 1);
+      if (w.life <= 0) {
+        this._release('waves', w);
+        this.waves.splice(i, 1);
+      }
     }
     for (let i = this.slashes.length - 1; i >= 0; i--) {
-      this.slashes[i].life -= dt;
-      if (this.slashes[i].life <= 0) this.slashes.splice(i, 1);
+      const sl = this.slashes[i];
+      sl.life -= dt;
+      if (sl.life <= 0) {
+        this._release('slashes', sl);
+        this.slashes.splice(i, 1);
+      }
     }
     for (let i = this.oraFists.length - 1; i >= 0; i--) {
       const f = this.oraFists[i];
@@ -152,6 +512,27 @@ window.EFFECTS = {
       f.life -= dt;
       if (f.life <= 0) this.oraFists.splice(i, 1);
     }
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const s = this.sparks[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vy += s.gravity * dt;
+      s.life -= dt;
+      if (s.life <= 0) {
+        this._release('sparks', s);
+        this.sparks.splice(i, 1);
+      }
+    }
+    for (let i = this.menacing.length - 1; i >= 0; i--) {
+      const m = this.menacing[i];
+      m.y -= 28 * dt;
+      m.life -= dt;
+      if (m.life <= 0) this.menacing.splice(i, 1);
+    }
+
+    // Во время Остановки Времени не пересчитываем физику замороженных частиц мира (экономия CPU + визуальная заморозка!)
+    if (worldFrozen) return;
+
     for (let i = this.blood.length - 1; i >= 0; i--) {
       const b = this.blood[i];
       b.x += b.vx * dt;
@@ -160,19 +541,34 @@ window.EFFECTS = {
       b.life -= dt;
       if (b.life <= 0) this.blood.splice(i, 1);
     }
-    for (let i = this.sparks.length - 1; i >= 0; i--) {
-      const s = this.sparks[i];
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      s.vy += s.gravity * dt;
-      s.life -= dt;
-      if (s.life <= 0) this.sparks.splice(i, 1);
+    const groundY = (window.G && window.G.groundY) ? window.G.groundY : 650;
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.vy += d.gravity * dt;
+      d.rot += d.vr * dt;
+      if (d.bounces > 0 && d.y >= groundY - d.h * 0.5 && d.vy > 0) {
+        d.y = groundY - d.h * 0.5;
+        d.vy = -d.vy * 0.38;
+        d.vx *= 0.68;
+        d.vr *= 0.6;
+        d.bounces -= 1;
+      }
+      d.life -= dt;
+      if (d.life <= 0) this.debris.splice(i, 1);
     }
-    for (let i = this.menacing.length - 1; i >= 0; i--) {
-      const m = this.menacing[i];
-      m.y -= 28 * dt;
-      m.life -= dt;
-      if (m.life <= 0) this.menacing.splice(i, 1);
+    for (let i = this.dust.length - 1; i >= 0; i--) {
+      const p = this.dust[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.25, dt);
+      p.r += p.grow * dt;
+      p.life -= dt;
+      if (p.life <= 0) {
+        this._release('dust', p);
+        this.dust.splice(i, 1);
+      }
     }
   },
 
@@ -295,7 +691,232 @@ window.EFFECTS = {
       ctx.globalAlpha = alpha;
       ctx.fillText('ゴゴゴ', m.x, m.y);
     }
+
+    for (const p of this.dust) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const d of this.debris) {
+      const alpha = Math.max(0, Math.min(1, (d.life / d.maxLife) * 1.6));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(d.x, d.y);
+      ctx.rotate(d.rot);
+      ctx.fillStyle = d.color;
+      if (d.kind === 'plank') {
+        ctx.fillRect(-d.w * 0.5, -d.h * 0.5, d.w, d.h);
+        ctx.strokeStyle = d.stroke;
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(-d.w * 0.5, -d.h * 0.5, d.w, d.h);
+        // Древесное волокно и шляпка гвоздя
+        ctx.strokeStyle = 'rgba(74, 43, 19, 0.45)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-d.w * 0.38, 0);
+        ctx.lineTo(d.w * 0.38, 0.6);
+        ctx.stroke();
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.arc(d.w * 0.34, 0, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (d.kind === 'splinter') {
+        ctx.beginPath();
+        ctx.moveTo(-d.w * 0.5, 0);
+        ctx.lineTo(d.w * 0.25, -d.h * 0.5);
+        ctx.lineTo(d.w * 0.5, 0);
+        ctx.lineTo(d.w * 0.25, d.h * 0.5);
+        ctx.closePath();
+        ctx.fill();
+      } else if (d.kind === 'brick_chunk') {
+        ctx.beginPath();
+        ctx.moveTo(-d.w * 0.5, -d.h * 0.35);
+        ctx.lineTo(d.w * 0.2, -d.h * 0.5);
+        ctx.lineTo(d.w * 0.5, d.h * 0.1);
+        ctx.lineTo(d.w * 0.15, d.h * 0.5);
+        ctx.lineTo(-d.w * 0.45, d.h * 0.35);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = d.stroke;
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      } else if (d.kind === 'car_wheel') {
+        const r = d.w * 0.5;
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2); ctx.fill();
+      } else if (d.kind === 'car_panel' || d.kind === 'metal_bar') {
+        ctx.fillRect(-d.w * 0.5, -d.h * 0.5, d.w, d.h);
+        ctx.strokeStyle = d.stroke;
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(-d.w * 0.5, -d.h * 0.5, d.w, d.h);
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.fillRect(-d.w * 0.42, -d.h * 0.35, d.w * 0.84, Math.max(1.2, d.h * 0.22));
+      } else if (d.kind === 'metal_gear') {
+        const r = d.w * 0.5;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = d.stroke; ctx.lineWidth = 1.1; ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillRect(-d.w * 0.5, -d.h * 0.5, d.w, d.h);
+      }
+      ctx.restore();
+    }
     ctx.restore();
+  },
+
+  drawItemStringPull(ctx, fighter) {
+    if (!fighter || !fighter.pickup) return;
+    const pk = fighter.pickup;
+    const p = Math.min(1, pk.elapsed / Math.max(0.05, pk.duration));
+    const t = Date.now() * 0.022;
+
+    if (pk.mode === 'string') {
+      const f = fighter.facing || 1;
+      const shoulderX = fighter.x + f * 6;
+      const shoulderY = fighter.y - 101;
+      const dxTarget = pk.curX - shoulderX;
+      const dyTarget = pk.curY - shoulderY;
+      const aimLen = Math.hypot(dxTarget, dyTarget) || 1;
+      const armReach = 34;
+      const handX = shoulderX + (dxTarget / aimLen) * armReach;
+      const handY = shoulderY + (dyTarget / aimLen) * armReach;
+
+      ctx.save();
+      const fadeOut = p > 0.90 ? Math.max(0, 1 - (p - 0.90) / 0.10) : 1;
+      ctx.globalAlpha = fadeOut;
+
+      // Фаза 1: вылет нити к предмету (0.00 -> 0.22)
+      const extendT = p < 0.22 ? Math.min(1, p / 0.22) : 1;
+      const tipX = handX + (pk.curX - handX) * extendT;
+      const tipY = handY + (pk.curY - handY) * extendT;
+
+      const dist = Math.hypot(tipX - handX, tipY - handY);
+      const nx = dist > 1 ? -(tipY - handY) / dist : 0;
+      const ny = dist > 1 ? (tipX - handX) / dist : 1;
+
+      // Волнообразное натяжение: сильная волна при броске нити, тугая струна при тяге
+      const tensionWave = p < 0.22
+        ? Math.sin(t * 2.2) * Math.min(18, dist * 0.08)
+        : (p < 0.38 ? Math.sin(t * 3.5) * 4.5 : Math.sin(t * 2.4) * 2.2);
+
+      const midX = (handX + tipX) * 0.5 + nx * tensionWave;
+      const midY = (handY + tipY) * 0.5 + ny * tensionWave;
+
+      // Внешнее свечение нити Stone Free
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(handX, handY);
+      ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+      ctx.stroke();
+
+      // Основная двойная сплетённая нить
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(handX, handY);
+      ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(handX, handY);
+      ctx.quadraticCurveTo(
+        midX - nx * (tensionWave * 0.6 + 2.5),
+        midY - ny * (tensionWave * 0.6 + 2.5),
+        tipX,
+        tipY
+      );
+      ctx.stroke();
+
+      // Свечение у запястья / пальцев Джолин
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.arc(handX, handY, 3.6 + Math.sin(t * 2) * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Бегущие по нити световые импульсы натяжения (от предмета к Джолин)
+      if (p >= 0.22 && dist > 30) {
+        for (let i = 0; i < 3; i++) {
+          const u = 1 - ((t * 0.28 + i / 3) % 1);
+          const bx = (1 - u) * (1 - u) * handX + 2 * (1 - u) * u * midX + u * u * tipX;
+          const by = (1 - u) * (1 - u) * handY + 2 * (1 - u) * u * midY + u * u * tipY;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(bx, by, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (p < 0.22) {
+        // Яркий наконечник летящей нити
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Фаза 2-4: обвитие предмета нитями Stone Free
+      if (p >= 0.22) {
+        const wrapAlpha = Math.min(1, (p - 0.22) / 0.14) * fadeOut;
+        const rx = pk.type === 'crate' ? 22 : 14;
+        const ry = pk.type === 'crate' ? 19 : 9;
+        ctx.save();
+        ctx.translate(pk.curX, pk.curY);
+        ctx.rotate(pk.rot || 0);
+        ctx.globalAlpha = wrapAlpha;
+
+        for (let k = -1; k <= 1; k++) {
+          ctx.strokeStyle = k === 0 ? '#e0f2fe' : '#38bdf8';
+          ctx.lineWidth = k === 0 ? 2.2 : 1.7;
+          ctx.beginPath();
+          ctx.ellipse(0, k * (pk.type === 'crate' ? 6 : 2.5), rx, ry * 0.42, k * 0.28, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Перекрёстный захват
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.moveTo(-rx * 0.78, -ry * 0.75);
+        ctx.lineTo(rx * 0.78, ry * 0.75);
+        ctx.moveTo(rx * 0.78, -ry * 0.75);
+        ctx.lineTo(-rx * 0.78, ry * 0.75);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    // Аккуратный индикатор прогресса подбора для тяжёлого ящика (2с Джолин / 1с остальные)
+    if (pk.type === 'crate' && p < 0.98) {
+      const barW = 42;
+      const barH = 5;
+      const bx = pk.curX - barW * 0.5;
+      const by = pk.curY - 30;
+      ctx.save();
+      ctx.fillStyle = 'rgba(10, 6, 20, 0.78)';
+      ctx.strokeStyle = pk.mode === 'string' ? '#38bdf8' : '#fee440';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, barW, barH, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pk.mode === 'string' ? '#00f5d4' : '#fee440';
+      ctx.beginPath();
+      ctx.roundRect(bx + 1, by + 1, Math.max(0, (barW - 2) * p), barH - 2, 2);
+      ctx.fill();
+      ctx.restore();
+    }
   },
 
   drawChokeStrings(ctx, attacker, target) {
@@ -773,47 +1394,407 @@ window.EFFECTS = {
 
     if (q.gravObjects && q.gravObjects.length > 0) {
       const H = window.innerHeight || 720;
-      const curScale = 0.86;
-      const visHalfW = (H / curScale) * 0.5;
-      const leftWallX = Math.max(56, Math.round(W / 2 - visHalfW + 44));
-      const rightWallX = Math.min(W - 56, Math.round(W / 2 + visHalfW - 44));
+      const layout = G.getGravityLayout ? G.getGravityLayout(W, H) : {
+        leftWallX: Math.max(56, Math.round(W * 0.18)),
+        rightWallX: Math.min(W - 56, Math.round(W * 0.82))
+      };
+      const spanX = Math.max(200, layout.rightWallX - layout.leftWallX);
 
       for (const obj of q.gravObjects) {
         ctx.save();
-        const wallX = obj.dir === -1 ? leftWallX : rightWallX;
-        const distRatio = Math.max(0.2, 1 - Math.abs(obj.x - wallX) / (visHalfW * 1.8));
+        const wallX = obj.dir === -1 ? layout.leftWallX : layout.rightWallX;
+        const distRatio = Math.max(0.18, 1 - Math.abs(obj.x - wallX) / spanX);
 
-        ctx.fillStyle = `rgba(0, 0, 0, ${0.25 + distRatio * 0.45})`;
+        // Тень на целевой поверхности (растёт по мере приближения объекта)
+        ctx.fillStyle = `rgba(0, 0, 0, ${0.22 + distRatio * 0.48})`;
         ctx.beginPath();
-        ctx.ellipse(wallX, obj.y, 8, obj.h * 0.65 * distRatio, 0, 0, Math.PI * 2);
+        ctx.ellipse(wallX - obj.dir * 3, obj.y, 7 + distRatio * 4, (obj.h || 60) * 0.46 * (0.55 + distRatio * 0.45), 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.translate(obj.x, obj.y);
+        // Полосы скорости позади быстро падающей машины
         if (obj.type === 'car') {
-          ctx.fillStyle = '#ef4444';
+          ctx.strokeStyle = 'rgba(254, 240, 138, 0.35)';
+          ctx.lineWidth = 2.2;
+          for (let s = -1; s <= 1; s++) {
+            ctx.beginPath();
+            ctx.moveTo(obj.x - obj.dir * 32, obj.y + s * 28);
+            ctx.lineTo(obj.x - obj.dir * 86, obj.y + s * 28);
+            ctx.stroke();
+          }
+        }
+
+        ctx.translate(obj.x, obj.y);
+        // Ориентируем модель параллельно новой поверхности пола + собственное вращение объекта
+        ctx.rotate(-obj.dir * (Math.PI / 2) + (obj.rot || 0));
+
+        if (obj.type === 'car') {
+          // Крупная детализированная 3D-модель автомобиля (112x50)
+          const cw = 112;
+          const ch = 46;
+          const hw = cw * 0.5;
+          const hh = ch * 0.5;
+
+          // 3D-крыша и верхний срез капота
+          const topGrad = ctx.createLinearGradient(-hw, -hh - 10, hw, -hh);
+          topGrad.addColorStop(0, '#f87171');
+          topGrad.addColorStop(0.5, '#ef4444');
+          topGrad.addColorStop(1, '#b91c1c');
+          ctx.fillStyle = topGrad;
           ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath(); ctx.roundRect(-34, -18, 68, 36, 8); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#bae6fd';
-          ctx.fillRect(-16, -13, 32, 12);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-hw + 6, -4);
+          ctx.lineTo(-hw + 14, -12);
+          ctx.lineTo(-24, -13);
+          ctx.lineTo(-10, -hh - 8);
+          ctx.lineTo(24, -hh - 8);
+          ctx.lineTo(38, -12);
+          ctx.lineTo(hw - 4, -10);
+          ctx.lineTo(hw, -2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Основной боковой корпус автомобиля с металлическим бликом
+          const bodyGrad = ctx.createLinearGradient(0, -hh, 0, hh);
+          bodyGrad.addColorStop(0, '#ef4444');
+          bodyGrad.addColorStop(0.45, '#dc2626');
+          bodyGrad.addColorStop(1, '#7f1d1d');
+          ctx.fillStyle = bodyGrad;
+          ctx.beginPath();
+          ctx.moveTo(-hw, 10);
+          ctx.lineTo(-hw + 3, -5);
+          ctx.lineTo(-26, -7);
+          ctx.lineTo(-12, -hh);
+          ctx.lineTo(22, -hh);
+          ctx.lineTo(36, -6);
+          ctx.lineTo(hw - 3, -4);
+          ctx.lineTo(hw, 10);
+          ctx.lineTo(hw - 4, 15);
+          ctx.lineTo(-hw + 4, 15);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Остекление (лобовое, боковые и заднее стекло с бликом)
+          const glassGrad = ctx.createLinearGradient(0, -hh + 2, 0, -6);
+          glassGrad.addColorStop(0, '#e0f2fe');
+          glassGrad.addColorStop(0.5, '#7dd3fc');
+          glassGrad.addColorStop(1, '#0284c7');
+          ctx.fillStyle = glassGrad;
+          ctx.beginPath();
+          ctx.moveTo(-20, -7);
+          ctx.lineTo(-10, -hh + 3);
+          ctx.lineTo(18, -hh + 3);
+          ctx.lineTo(30, -7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Стойка между стёклами и линия двери + ручка
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(4, -hh + 3); ctx.lineTo(4, 12);
+          ctx.moveTo(-22, -6); ctx.lineTo(-22, 12);
+          ctx.stroke();
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(-10, -2, 7, 2.5);
+          ctx.fillRect(10, -2, 7, 2.5);
+
+          // Металлический блик вдоль борта и бамперы
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+          ctx.fillRect(-hw + 8, -2, cw - 16, 3);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(-hw - 2, 7, 10, 7);
+          ctx.fillRect(hw - 8, 7, 10, 7);
+
+          // Фары и задние фонари
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(hw - 6, -2, 6, 6);
+          ctx.fillStyle = '#fca5a5';
+          ctx.fillRect(-hw, -2, 5, 6);
+
+          // Колёсные арки и детализированные колёса
+          [-32, 32].forEach((wx) => {
+            ctx.fillStyle = '#090d16';
+            ctx.beginPath(); ctx.arc(wx, 15, 13.5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2; ctx.stroke();
+            ctx.fillStyle = '#cbd5e1';
+            ctx.beginPath(); ctx.arc(wx, 15, 7.2, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.4;
+            const spin = t * 1.4;
+            ctx.beginPath();
+            ctx.moveTo(wx + Math.cos(spin) * 6, 15 + Math.sin(spin) * 6);
+            ctx.lineTo(wx - Math.cos(spin) * 6, 15 - Math.sin(spin) * 6);
+            ctx.moveTo(wx - Math.sin(spin) * 6, 15 + Math.cos(spin) * 6);
+            ctx.lineTo(wx + Math.sin(spin) * 6, 15 - Math.cos(spin) * 6);
+            ctx.stroke();
+          });
+        } else if (obj.type === 'scrap_pile') {
+          // Куча железяк: отдельные металлические балки, трубы, гофрированный лист, шестерня и арматура
+          // с лёгким независимым колебанием и смещением элементов относительно друг друга
+          const sd = obj.seed || 1;
+          const j1 = Math.sin(t * 2.2 + sd) * 2.8;
+          const j2 = Math.cos(t * 2.7 + sd * 1.3) * 3.2;
+          const j3 = Math.sin(t * 1.8 + sd * 0.7) * 0.18;
+
+          // 1. Задняя погнутая стальная труба
+          ctx.save();
+          ctx.translate(-4 + j1, -6 - j2 * 0.5);
+          ctx.rotate(-0.42 + j3);
+          const pipeGrad = ctx.createLinearGradient(0, -5, 0, 5);
+          pipeGrad.addColorStop(0, '#cbd5e1');
+          pipeGrad.addColorStop(0.5, '#64748b');
+          pipeGrad.addColorStop(1, '#334155');
+          ctx.fillStyle = pipeGrad;
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.roundRect(-34, -5, 68, 10, 3); ctx.fill(); ctx.stroke();
+          ctx.restore();
+
+          // 2. Ржавый гофрированный металлический лист
+          ctx.save();
+          ctx.translate(6 - j2 * 0.6, 5 + j1 * 0.5);
+          ctx.rotate(0.28 - j3 * 0.8);
+          const plateGrad = ctx.createLinearGradient(-22, -14, 22, 14);
+          plateGrad.addColorStop(0, '#94a3b8');
+          plateGrad.addColorStop(0.55, '#64748b');
+          plateGrad.addColorStop(1, '#7c2d12');
+          ctx.fillStyle = plateGrad;
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-24, -12); ctx.lineTo(20, -15); ctx.lineTo(25, 11); ctx.lineTo(-19, 14);
+          ctx.closePath();
+          ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+          ctx.lineWidth = 1.2;
+          for (let rx = -14; rx <= 14; rx += 7) {
+            ctx.beginPath(); ctx.moveTo(rx, -12); ctx.lineTo(rx + 2, 12); ctx.stroke();
+          }
+          ctx.restore();
+
+          // 3. Двутавровая стальная балка с заклёпками
+          ctx.save();
+          ctx.translate(-2 + j2 * 0.5, 2 - j1 * 0.4);
+          ctx.rotate(0.68 + j3 * 0.6);
+          ctx.fillStyle = '#475569';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.6;
+          ctx.fillRect(-30, -8, 60, 16);
+          ctx.strokeRect(-30, -8, 60, 16);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(-30, -8, 60, 4);
+          ctx.fillRect(-30, 4, 60, 4);
+          [-20, -6, 8, 22].forEach((bx) => {
+            ctx.fillStyle = '#e2e8f0';
+            ctx.beginPath(); ctx.arc(bx, 0, 1.8, 0, Math.PI * 2); ctx.fill();
+          });
+          ctx.restore();
+
+          // 4. Крупная зубчатая шестерня (вращается независимо)
+          ctx.save();
+          ctx.translate(-14 - j1 * 0.7, -10 + j2 * 0.5);
+          ctx.rotate(t * 0.9 + sd);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.5;
+          for (let g = 0; g < 8; g++) {
+            const ga = (g * Math.PI) / 4;
+            ctx.save();
+            ctx.rotate(ga);
+            ctx.fillRect(-2.6, -13.5, 5.2, 4);
+            ctx.restore();
+          }
+          ctx.beginPath(); ctx.arc(0, 0, 10.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           ctx.fillStyle = '#1e293b';
-          ctx.beginPath(); ctx.arc(-20, 18, 8, 0, Math.PI * 2); ctx.arc(20, 18, 8, 0, Math.PI * 2); ctx.fill();
-        } else if (obj.type === 'crate') {
-          ctx.fillStyle = '#b45309';
-          ctx.strokeStyle = '#451a03';
-          ctx.lineWidth = 1.8;
-          ctx.fillRect(-20, -20, 40, 40);
-          ctx.strokeRect(-20, -20, 40, 40);
-          ctx.beginPath(); ctx.moveTo(-20, -20); ctx.lineTo(20, 20); ctx.moveTo(20, -20); ctx.lineTo(-20, 20); ctx.stroke();
+          ctx.beginPath(); ctx.arc(0, 0, 4.2, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+
+          // 5. Прутья арматуры и мелкие болты с металлическими бликами
+          ctx.save();
+          ctx.translate(12 + j1 * 0.6, -12 - j2 * 0.4);
+          ctx.rotate(-0.85 - j3 * 1.1);
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(-22, -2); ctx.lineTo(22, -2);
+          ctx.moveTo(-18, 4); ctx.lineTo(18, 4);
+          ctx.stroke();
+          ctx.restore();
+        } else if (obj.type === 'crate' && window.RENDER && RENDER.drawItemModel) {
+          RENDER.drawItemModel(ctx, 'crate', 0, 0, { scale: 1.15 });
         } else {
           ctx.fillStyle = '#64748b';
           ctx.strokeStyle = '#0f172a';
           ctx.lineWidth = 1.6;
           ctx.beginPath(); ctx.roundRect(-14, -18, 28, 36, 4); ctx.fill(); ctx.stroke();
-          ctx.fillRect(-16, -21, 32, 5);
         }
         ctx.restore();
       }
+    }
+  },
+
+  addJosephShatter(x, y) {
+    this.shake(7, 0.22);
+    this.waves.push({
+      x, y, color: '#94a3b8', r: 6, maxR: 62,
+      life: 0.28, maxLife: 0.28
+    });
+    const cols = ['#78716c', '#57534e', '#a8a29e', '#52525b', '#d6d3d1'];
+    for (let i = 0; i < 12; i++) {
+      const ang = -Math.PI * 0.1 - Math.random() * Math.PI * 0.8;
+      const spd = 110 + Math.random() * 200;
+      this.debris.push({
+        kind: 'brick_chunk',
+        x: x + (Math.random() - 0.5) * 28,
+        y: y + (Math.random() - 0.5) * 16,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 55,
+        w: 7 + Math.random() * 6,
+        h: 5 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 18,
+        color: cols[i % cols.length],
+        stroke: '#292524',
+        gravity: 820,
+        bounces: 1,
+        life: 0.65 + Math.random() * 0.3,
+        maxLife: 0.95
+      });
+    }
+    for (let i = 0; i < 8; i++) {
+      this.dust.push({
+        x: x + (Math.random() - 0.5) * 32,
+        y: y + (Math.random() - 0.5) * 18,
+        vx: (Math.random() - 0.5) * 70,
+        vy: -25 - Math.random() * 55,
+        r: 10 + Math.random() * 10,
+        grow: 26 + Math.random() * 16,
+        color: 'rgba(148, 163, 184, 0.45)',
+        life: 0.48 + Math.random() * 0.24,
+        maxLife: 0.72
+      });
+    }
+  },
+
+  drawTimeStopEffects(ctx, W, H, G) {
+    const ts = G && G.timeStop;
+    if (!ts) return;
+
+    const ox = ts.originX || W * 0.5;
+    const oy = ts.originY || H * 0.55;
+    const maxR = Math.hypot(W, H) * 1.05;
+
+    // 1. Входящая световая волна при активации Остановки Времени
+    if ((ts.waveIn || 0) > 0) {
+      const p = 1 - ts.waveIn; // 0 -> 1
+      const r = Math.max(12, p * maxR);
+      const alpha = Math.max(0, ts.waveIn);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 18 * alpha + 4;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 8 * alpha + 2;
+      ctx.beginPath();
+      ctx.arc(ox, oy, Math.max(6, r - 22), 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 6 * alpha + 1;
+      ctx.beginPath();
+      ctx.arc(ox, oy, Math.max(4, r - 42), 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Краткая лёгкая вспышка света в центре (без тяжёлого радиального градиента на весь экран)
+      ctx.fillStyle = `rgba(254, 240, 138, ${0.24 * alpha})`;
+      ctx.beginPath();
+      ctx.arc(ox, oy, Math.max(30, r * 0.35), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. Кэшированная виньетка во время активной Остановки Времени (0 аллокаций в кадр!)
+    if (ts.active) {
+      const vigKey = `${W}x${H}`;
+      if (!this._tsVigGrad || this._tsVigKey !== vigKey) {
+        this._tsVigKey = vigKey;
+        const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.28, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+        vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vig.addColorStop(1, 'rgba(15, 23, 42, 0.36)');
+        this._tsVigGrad = vig;
+      }
+      ctx.fillStyle = this._tsVigGrad;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 3. Обратная световая волна при возобновлении течения времени
+    if ((ts.waveOut || 0) > 0) {
+      const p = ts.waveOut; // 1 -> 0 (сжимается обратно к Дио)
+      const r = Math.max(10, p * maxR);
+      const alpha = Math.min(1, p * 1.15);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 14 * alpha + 3;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 7 * alpha + 2;
+      ctx.beginPath();
+      ctx.arc(ox, oy, Math.max(4, r + 18), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Эффект отмотки времени вспять (при Поглощении крови Джозефа)
+    if ((ts.rewindTimer || 0) > 0) {
+      const p = 1 - Math.min(1, ts.rewindTimer / 0.75);
+      const cx = W * 0.5;
+      const cy = H * 0.44;
+      const clockR = Math.min(W, H) * 0.16;
+      ctx.save();
+      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.85;
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, clockR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.55)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * (clockR - 10), cy + Math.sin(a) * (clockR - 10));
+        ctx.lineTo(cx + Math.cos(a) * clockR, cy + Math.sin(a) * clockR);
+        ctx.stroke();
+      }
+      // Стрелки быстро крутятся ПРОТИВ часовой стрелки!
+      const minAng = -p * Math.PI * 8;
+      const hrAng = -p * Math.PI * 2.2;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(minAng) * (clockR * 0.78), cy + Math.sin(minAng) * (clockR * 0.78));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(hrAng) * (clockR * 0.52), cy + Math.sin(hrAng) * (clockR * 0.52));
+      ctx.stroke();
+      ctx.restore();
     }
   },
 

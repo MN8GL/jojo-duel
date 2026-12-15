@@ -28,6 +28,13 @@ window.MENU = {
       { key: 'I', name: 'Пистолет / Полёт', desc: 'WS: 2 выстрела по 90 урона (КД 7с). C-Moon: свободный полёт на 3с (КД 10с).' },
       { key: 'O / R', name: 'Сон / Грави-удар (Ульта)', desc: 'WS (25 ударов): усыпляет в жиже — нужно 20 нажатий за 5с, иначе 450 урона. C-Moon (20 ударов): 3 удара об землю по 180 урона.' },
       { key: '★', name: 'Эволюция стенда', desc: 'Кость Дио -> точка -> 7с -> Зелёный Ребёнок (C-Moon, 1500 HP, 110 урона рукой = выворот на 150). Луч в небе -> полёт вверх (Made in Heaven, 1100 HP, разгон до 25с).' }
+    ],
+    dio: [
+      { key: 'Q', name: 'The World', desc: 'Призывает стенд Дио (стамина 9с). В Остановке Времени удары быстрее и наносят +5 урона.' },
+      { key: 'X', name: 'Остановка времени (ZA WARUDO)', desc: 'Останавливает время (6→5→4→3→2→1с, КД 18с). Экран сереет, мир замирает; повторные активации дают штраф скорости.' },
+      { key: 'U', name: 'Знак / Ножи (в ОВ)', desc: 'Обычный режим: подготовка, побег за карту и прыжок со знаком на 220 урона (КД 16с). В ОВ: 7 ножей вокруг врага по 65 урона (макс. 455, 1 раз за ОВ).' },
+      { key: 'I', name: 'Мощный удар ногой / Шквал (в ОВ)', desc: 'Обычный режим: дальний удар ногой на 75 урона с отбрасыванием (КД 6с). В ОВ: поза WRYYYY, смех и шквал из 12 ударов The World по 15 урона (макс. 180).' },
+      { key: 'O / R', name: 'ROAD ROLLER / Кровь Джозефа', desc: '40 попаданий: сбрасывает каток и продавливает врага (25 нажатий атаки за 6с для спасения, иначе гибель). При HP < 15% (<330 HP, 1 раз за бой): кровь Джозефа (+45% HP постепенно, трансформация, сброс ОВ до 6с и снятие дебаффов).' }
     ]
   },
 
@@ -49,18 +56,39 @@ window.MENU = {
       const el = document.getElementById(id);
       if (el) el.classList.toggle('hidden', id !== stepId);
     });
+    if (window.LOBBY_SHOWCASE) {
+      if (stepId !== 'menu-step-char') {
+        LOBBY_SHOWCASE.setCharacter(null, false);
+      } else {
+        LOBBY_SHOWCASE.setCharacter(this.selectedChar, Boolean(this.selectedChar));
+      }
+    }
+    if (window.SOUND && SOUND.setCharSelectMusic) {
+      if (stepId !== 'menu-step-char') {
+        SOUND.setCharSelectMusic(null);
+      } else {
+        SOUND.setCharSelectMusic(this.selectedChar);
+      }
+    }
   },
 
-  selectChar(charId) {
+  selectChar(charId, playSfx = true) {
+    if (playSfx && window.SOUND && SOUND.playCharSelect) {
+      SOUND.playCharSelect();
+    }
     this.selectedChar = charId;
     if (window.G) G.charId = charId;
+    if (window.LOBBY_SHOWCASE) LOBBY_SHOWCASE.setCharacter(charId, true);
+    if (window.SOUND && SOUND.setCharSelectMusic) SOUND.setCharSelectMusic(charId);
 
     const bJ = document.getElementById('btn-pick-jolyne');
     const bK = document.getElementById('btn-pick-kira');
     const bP = document.getElementById('btn-pick-pucci');
+    const bD = document.getElementById('btn-pick-dio');
     if (bJ) bJ.classList.toggle('selected', charId === 'jolyne');
     if (bK) bK.classList.toggle('selected', charId === 'kira');
     if (bP) bP.classList.toggle('selected', charId === 'pucci');
+    if (bD) bD.classList.toggle('selected', charId === 'dio');
 
     const skillsWrap = document.getElementById('skills-btn-wrap');
     if (skillsWrap) skillsWrap.classList.remove('hidden');
@@ -105,9 +133,11 @@ window.MENU = {
     const bJ = document.getElementById('btn-pick-jolyne');
     const bK = document.getElementById('btn-pick-kira');
     const bP = document.getElementById('btn-pick-pucci');
+    const bD = document.getElementById('btn-pick-dio');
     if (bJ) bJ.classList.remove('selected');
     if (bK) bK.classList.remove('selected');
     if (bP) bP.classList.remove('selected');
+    if (bD) bD.classList.remove('selected');
 
     const skillsWrap = document.getElementById('skills-btn-wrap');
     const skillsPanel = document.getElementById('skills-panel');
@@ -125,6 +155,8 @@ window.MENU = {
     }
 
     if (mode === 'online') this.updateOnlineReadyUI();
+    if (window.LOBBY_SHOWCASE) LOBBY_SHOWCASE.setCharacter(null, false);
+    if (window.SOUND && SOUND.setCharSelectMusic) SOUND.setCharSelectMusic(null);
     this.showStep('menu-step-char');
   },
 
@@ -162,7 +194,7 @@ window.MENU = {
     const box = document.getElementById('ready-status-box');
     const startBtn = document.getElementById('btn-start-match');
     if (!box) return;
-    const names = { kira: 'Кира', jolyne: 'Джолин', pucci: 'Пуччи' };
+    const names = { kira: 'Кира', jolyne: 'Джолин', pucci: 'Пуччи', dio: 'Дио' };
     const oppName = names[this.oppChar] || 'Выбирает...';
     box.innerHTML = `Вы: <strong>${this.myReady ? '✅ ГОТОВ' : '⏳ Выбор'}</strong> &nbsp;|&nbsp; Соперник (${oppName}): <strong>${this.oppReady ? '✅ ГОТОВ' : '⏳ Выбор'}</strong>`;
     if (startBtn && this.mode === 'online') {
@@ -189,6 +221,8 @@ window.MENU = {
       this.sendLobbyState();
       this.checkBothReady();
     } else if (window.G && G.startMatch) {
+      if (window.SOUND && SOUND.setCharSelectMusic) SOUND.setCharSelectMusic(null);
+      if (window.LOBBY_SHOWCASE) LOBBY_SHOWCASE.setCharacter(null, false);
       G.startMatch(this.selectedChar);
     }
   },
@@ -198,6 +232,8 @@ window.MENU = {
     this.skillsOpen = false;
     this.myReady = false;
     this.oppReady = false;
+    if (window.LOBBY_SHOWCASE) LOBBY_SHOWCASE.setCharacter(null, false);
+    if (window.SOUND && SOUND.setCharSelectMusic) SOUND.setCharSelectMusic(null);
     this.showStep('menu-step-main');
   },
 
@@ -241,6 +277,7 @@ window.MENU = {
     on('btn-pick-jolyne', () => this.selectChar('jolyne'));
     on('btn-pick-kira', () => this.selectChar('kira'));
     on('btn-pick-pucci', () => this.selectChar('pucci'));
+    on('btn-pick-dio', () => this.selectChar('dio'));
     on('btn-toggle-skills', () => this.toggleSkills());
     on('btn-start-match', () => this.handleStartOrReady());
 
