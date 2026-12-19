@@ -38,3 +38,9 @@ No heavy frameworks or build tools required.
 JoJo: Stone & Bomb Duel is a fan-made project created for entertainment and experimentation with browser-based fighting games and multiplayer networking.
 
 **Choose your Stand. Enter the arena. Fight!**
+
+Want to try the game?
+
+Click here to play JoJo: Stone & Bomb Duel
+
+No installation required — just open the link and enter the arena!
