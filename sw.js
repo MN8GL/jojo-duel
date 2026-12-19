@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jojo-duel-v7';
+const CACHE_NAME = 'jojo-duel-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const ASSETS = [
   './fighters-kira.js',
   './fighters-pucci.js',
   './fighters-dio.js',
+  './fighters-giorno.js',
   './combat.js',
   './effects.js',
   './sound.js',

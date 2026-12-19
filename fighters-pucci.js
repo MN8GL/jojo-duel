@@ -22,7 +22,7 @@
     ctx.stroke();
   };
 
-  FIGHTERS.drawPucciHead = function (ctx, x, y, tilt = 0, eyeGlow = false, stage = 1, hairDragX = 0, hairDragY = 0) {
+  FIGHTERS.drawPucciHead = function (ctx, x, y, tilt = 0, eyeGlow = false, stage = 1, hairDragX = 0, hairDragY = 0, isMihAscended = false) {
     ctx.save();
     ctx.translate(x, y);
     if (tilt !== 0) ctx.rotate(tilt);
@@ -51,19 +51,51 @@
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = isMihAscended ? '#ffffff' : '#f8fafc';
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 1.45;
     ctx.beginPath();
     ctx.arc(-1, -4.5, 13.8, Math.PI * 0.94, Math.PI * 2.08);
-    ctx.lineTo(11.5, -6.5);
-    ctx.lineTo(6.5, -10.8);
-    ctx.lineTo(1.5, -6.2);
-    ctx.lineTo(-4.5, -10.8);
-    ctx.lineTo(-12.2, -4.5);
+    if (isMihAscended) {
+      // Звёздный узор белых волос на лбу по референсу Made in Heaven
+      ctx.lineTo(12.2, -5.8);
+      ctx.lineTo(8.5, -9.2);
+      ctx.lineTo(10.8, -3.5);
+      ctx.lineTo(5.8, -5.8);
+      ctx.lineTo(2.4, -10.5);
+      ctx.lineTo(-1.0, -5.2);
+      ctx.lineTo(-5.8, -10.8);
+      ctx.lineTo(-12.2, -4.5);
+    } else {
+      ctx.lineTo(11.5, -6.5);
+      ctx.lineTo(6.5, -10.8);
+      ctx.lineTo(1.5, -6.2);
+      ctx.lineTo(-4.5, -10.8);
+      ctx.lineTo(-12.2, -4.5);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    if (isMihAscended) {
+      // Чёткая белая 5-конечная звезда на лбу и геометрия висков по референсу
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#312e81';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      const sx = 5.5, sy = -8.4, rOut = 4.2, rIn = 1.9;
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const r = i % 2 === 0 ? rOut : rIn;
+        const px = sx + Math.cos(a) * r;
+        const py = sy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
 
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
@@ -75,12 +107,17 @@
     ctx.fill();
 
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = isMihAscended ? 1.8 : 1.5;
     ctx.beginPath();
     ctx.moveTo(4, -5.2);
     ctx.lineTo(10.8, -4.0);
     ctx.moveTo(3, 3.2);
     ctx.lineTo(9.2, 3.2);
+    if (isMihAscended) {
+      ctx.moveTo(-2.5, -4.2);
+      ctx.lineTo(1.2, 1.8);
+      ctx.lineTo(-1.0, 7.2);
+    }
     ctx.stroke();
 
     if (eyeGlow) {
@@ -308,8 +345,15 @@
       return;
     }
 
+    const isMihAscended = p.pucciStage === 3 && (p.mihTime || 0) >= 14;
+    const isDodging = (p.mihDodgeTimer || 0) > 0;
+    const dodgeProg = isDodging ? (1 - p.mihDodgeTimer / 0.24) : 0;
+    const dodgeCurve = isDodging ? Math.sin(dodgeProg * Math.PI) : 0;
+    const dodgeDir = p.mihDodgeDir || 1;
+    const dodgeShiftX = isDodging ? dodgeDir * 26 * dodgeCurve : 0;
+
     const mv = this.getMoveSpeed(p);
-    const moving = mv.isMoving && p.anim !== 'kick' && !p.cmoonFlying && p.pucciStage !== 3;
+    const moving = mv.isMoving && p.anim !== 'kick' && !p.cmoonFlying && !p.mihPerching && (p.pucciStage !== 3 || isMihAscended);
     const walk = moving ? Math.sin(mv.walkPhase) * 0.54 : 0;
     const breath = Math.sin(Date.now() * 0.005);
     const pk = p.pickup;
@@ -321,20 +365,42 @@
 
     let targetLean = moving ? 0.10 : (p.anim === 'punch' ? 0.12 : (p.anim === 'kick' ? -0.14 : 0.02 + breath * 0.015));
     if (p.cmoonFlying) targetLean = 0.12;
-    else if (!p.onGround && p.pucciStage !== 3) targetLean = (p.vy || 0) < 0 ? -0.08 : 0.10;
+    else if (!p.onGround && (p.pucciStage !== 3 || isMihAscended)) targetLean = (p.vy || 0) < 0 ? -0.08 : 0.10;
     if (pk) targetLean = pkP < 0.34 ? 0.34 : (0.34 * (1 - Math.min(1, (pkP - 0.34) / 0.56)));
     else if (isGravCast) targetLean = -0.18 * gP.active;
     else if (isThrow) targetLean = 0.16 * tP;
+    if (isDodging) targetLean += (dodgeDir * p.facing) * 0.24 * dodgeCurve;
 
     const dyn = this.updateSecondaryMotion ? this.updateSecondaryMotion(p, targetLean) : { lean: targetLean, dragX: 0, dragY: 0, accSway: 0, landSquash: 0 };
     const lean = dyn.lean;
-    const bob = p.cmoonFlying || p.pucciStage === 3
+    const bob = p.cmoonFlying || (p.pucciStage === 3 && !isMihAscended)
       ? Math.sin(Date.now() * 0.008) * 4
       : (moving ? Math.abs(Math.cos(mv.walkPhase)) * 3.0 : (breath * 1.2 - dyn.landSquash * 42));
 
     ctx.save();
-    ctx.translate(p.x, p.y);
-    if (p.onGround && !p.cmoonFlying && p.pucciStage !== 3) this.drawShadow(ctx, 28);
+    ctx.translate(p.x + dodgeShiftX, p.y);
+    if (p.onGround && !p.cmoonFlying && !p.mihPerching && (p.pucciStage !== 3 || isMihAscended)) this.drawShadow(ctx, 28);
+    if (isDodging) {
+      ctx.save();
+      for (let gIdx = 1; gIdx <= 2; gIdx++) {
+        ctx.globalAlpha = (0.32 / gIdx) * dodgeCurve;
+        ctx.fillStyle = gIdx === 1 ? '#c084fc' : '#38bdf8';
+        ctx.beginPath();
+        ctx.ellipse(-dodgeDir * gIdx * 18 * dodgeCurve, -72, 22, 54, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(233, 213, 255, 0.85)';
+      ctx.lineWidth = 2.2;
+      for (let lIdx = 0; lIdx < 4; lIdx++) {
+        const ly = -112 + lIdx * 28;
+        ctx.beginPath();
+        ctx.moveTo(-dodgeDir * 44 * dodgeCurve, ly);
+        ctx.lineTo(dodgeDir * 18 * dodgeCurve, ly);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.globalAlpha = 0.82;
+    }
     if (dyn.landSquash > 0.002 && !p.cmoonFlying) {
       ctx.scale(1 + dyn.landSquash * 0.4, 1 - dyn.landSquash * 0.5);
     }
@@ -347,6 +413,21 @@
       ctx.beginPath();
       ctx.arc(0, -70, 56 + Math.sin(Date.now() * 0.01) * 4, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (isMihAscended) {
+      // Фиолетово-белая аура вознесённого Пуччи (Made in Heaven после 14с, по референсу)
+      const ta = Date.now() * 0.012;
+      ctx.fillStyle = 'rgba(147, 51, 234, 0.22)';
+      ctx.beginPath(); ctx.arc(0, -72, 66 + Math.sin(ta) * 5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.78)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(0, -72, 58 + Math.cos(ta * 1.4) * 4, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 4; i++) {
+        const ax = -26 + i * 17;
+        const ay = -25 - ((ta * 28 + i * 24) % 90);
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, ay - 22); ctx.stroke();
+      }
     } else if (p.pucciStage === 3) {
       ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
       ctx.lineWidth = 2.6;
@@ -361,25 +442,37 @@
     const bB = moving ? Math.max(0.16, -Math.sin(mv.walkPhase) * 0.48 + 0.3) : (p.onGround ? (0.14 + dyn.landSquash * 2) : 0.55);
     const bF = moving ? Math.max(0.16, Math.sin(mv.walkPhase) * 0.48 + 0.3) : (p.onGround ? (0.16 + dyn.landSquash * 2) : 0.42);
 
-    this.drawLeg(ctx, -4, -54, moving ? -walk : -0.15, bB, 26, 27, 12.5, 10.5, '#18181b', '#09090b', '#eab308');
-    this.drawLeg(ctx, 4, -54, isKick ? 1.54 * kP : (moving ? walk : 0.18), isKick ? 0.12 : bF, 26, 27, 13, 11, '#27272a', '#09090b', '#eab308');
+    const legCol1 = isMihAscended ? '#3b0764' : '#18181b';
+    const legCol2 = isMihAscended ? '#4c1d95' : '#27272a';
+    const sleeveCol1 = isMihAscended ? '#4c1d95' : '#18181b';
+    const sleeveCol2 = isMihAscended ? '#581c87' : '#27272a';
+    const cuffCol = isMihAscended ? '#facc15' : '#eab308';
+
+    this.drawLeg(ctx, -4, -54, moving ? -walk : -0.15, bB, 26, 27, 12.5, 10.5, legCol1, '#09090b', cuffCol);
+    this.drawLeg(ctx, 4, -54, isKick ? 1.54 * kP : (moving ? walk : 0.18), isKick ? 0.12 : bF, 26, 27, 13, 11, legCol2, '#09090b', cuffCol);
 
     ctx.save();
     ctx.translate(0, -55);
     ctx.rotate(lean);
     ctx.translate(0, 55);
 
-    this.drawArm(ctx, -6, -101, isGravCast ? (-2.1 * gP.active) : (moving ? -walk * 0.52 - 0.12 : -0.15 + breath * 0.03), isGravCast ? 0.35 : 1.25, 19.5, 19, 9.4, 8.2, '#18181b', '#8d5524', '#eab308');
+    this.drawArm(ctx, -6, -101, isGravCast ? (-2.1 * gP.active) : (moving ? -walk * 0.52 - 0.12 : -0.15 + breath * 0.03), isGravCast ? 0.35 : 1.25, 19.5, 19, 9.4, 8.2, sleeveCol1, '#8d5524', cuffCol);
 
-    // Длинная ряса священника Пуччи с физической инерцией (отклоняется назад при беге/полёте, опадает в покое)
+    // Ряса священника Пуччи (после 14с Made in Heaven — фиолетово-золотая по референсу!)
     const robeLagX = -dyn.dragX * 0.85 - (p.cmoonFlying ? 8 : 0);
     const robeLagY = dyn.dragY * 0.65;
     const robeGrad = ctx.createLinearGradient(-16, -106, 16, -20);
-    robeGrad.addColorStop(0, '#3f3f46');
-    robeGrad.addColorStop(0.45, '#18181b');
-    robeGrad.addColorStop(1, '#09090b');
+    if (isMihAscended) {
+      robeGrad.addColorStop(0, '#6b21a8');
+      robeGrad.addColorStop(0.48, '#4c1d95');
+      robeGrad.addColorStop(1, '#2e1065');
+    } else {
+      robeGrad.addColorStop(0, '#3f3f46');
+      robeGrad.addColorStop(0.45, '#18181b');
+      robeGrad.addColorStop(1, '#09090b');
+    }
     ctx.fillStyle = robeGrad;
-    ctx.strokeStyle = '#000000';
+    ctx.strokeStyle = isMihAscended ? '#a855f7' : '#000000';
     ctx.lineWidth = 1.65;
     ctx.beginPath();
     ctx.moveTo(-16.5, -105);
@@ -393,9 +486,9 @@
     ctx.fill();
     ctx.stroke();
 
-    // Золотая окантовка и центральная лента рясы
-    ctx.strokeStyle = '#eab308';
-    ctx.lineWidth = 2;
+    // Золотая окантовка, пояс с красными камнями и золотой нагрудный крест (по референсу)
+    ctx.strokeStyle = isMihAscended ? '#facc15' : '#eab308';
+    ctx.lineWidth = isMihAscended ? 2.4 : 2;
     ctx.beginPath();
     ctx.moveTo(2, -104);
     ctx.quadraticCurveTo(2 + robeLagX * 0.18, -58, 2 + robeLagX * 0.45, -21 + robeLagY * 0.7);
@@ -403,7 +496,34 @@
     ctx.lineTo(12.5, -62);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    if (isMihAscended) {
+      // Золотой крест на груди по референсу
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#854d0e';
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(1, -101, 4.2, 22);
+      ctx.strokeRect(1, -101, 4.2, 22);
+      ctx.fillRect(-5.5, -94, 16.5, 4.2);
+      ctx.strokeRect(-5.5, -94, 16.5, 4.2);
+
+      // Золотой пояс с алыми самоцветами на талии
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(-13.5, -63.5, 27, 4.4);
+      ctx.strokeRect(-13.5, -63.5, 27, 4.4);
+      ctx.fillStyle = '#dc2626';
+      [-8, 0, 8].forEach((gx) => {
+        ctx.beginPath(); ctx.arc(gx, -61.3, 1.5, 0, Math.PI * 2); ctx.fill();
+      });
+    } else {
+      // Подвижный золотой наперсный крест на цепочке
+      const crossOffX = Math.max(-3.5, Math.min(3.5, -dyn.accSway * 0.5));
+      const crossOffY = Math.max(-2.5, Math.min(2.5, dyn.dragY * 0.15));
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(5 + crossOffX, -96 + crossOffY, 2.6, 11.5);
+      ctx.fillRect(2.5 + crossOffX, -93 + crossOffY, 7.6, 2.6);
+    }
+
+    ctx.strokeStyle = isMihAscended ? 'rgba(216, 180, 254, 0.25)' : 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(-7, -58);
@@ -412,14 +532,7 @@
     ctx.lineTo(13 + robeLagX * 0.55, -23 + robeLagY * 0.85);
     ctx.stroke();
 
-    // Подвижный золотой наперсный крест на цепочке (реагирует на ускорение и приземление)
-    const crossOffX = Math.max(-3.5, Math.min(3.5, -dyn.accSway * 0.5));
-    const crossOffY = Math.max(-2.5, Math.min(2.5, dyn.dragY * 0.15));
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(5 + crossOffX, -96 + crossOffY, 2.6, 11.5);
-    ctx.fillRect(2.5 + crossOffX, -93 + crossOffY, 7.6, 2.6);
-
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = isMihAscended ? '#facc15' : '#ffffff';
     ctx.strokeStyle = '#18181b';
     ctx.lineWidth = 1.1;
     ctx.fillRect(-5.5, -108.5, 11.5, 4.5);
@@ -431,27 +544,27 @@
     ctx.fillRect(-4.2, -112, 8.4, 7);
     ctx.strokeRect(-4.2, -112, 8.4, 7);
 
-    this.drawPucciHead(ctx, 0, -120, isGravCast ? -0.22 * gP.active : 0, false, p.pucciStage || 1, -dyn.dragX * 0.28, dyn.dragY * 0.22);
+    this.drawPucciHead(ctx, 0, -120, isGravCast ? -0.22 * gP.active : 0, false, p.pucciStage || 1, -dyn.dragX * 0.28, dyn.dragY * 0.22, isMihAscended);
 
     if (p.blocking) {
-      this.drawArm(ctx, 6, -101, 0.25, 1.85, 19.5, 19, 9.6, 8.4, '#27272a', '#8d5524', '#eab308');
-      ctx.strokeStyle = p.pucciStage === 3 ? '#fde047' : (p.pucciStage === 2 ? '#4ade80' : '#e2e8f0');
+      this.drawArm(ctx, 6, -101, 0.25, 1.85, 19.5, 19, 9.6, 8.4, sleeveCol2, '#8d5524', cuffCol);
+      ctx.strokeStyle = p.pucciStage === 3 ? (isMihAscended ? '#c084fc' : '#fde047') : (p.pucciStage === 2 ? '#4ade80' : '#e2e8f0');
       ctx.lineWidth = 2.6;
       ctx.strokeRect(8, -114, 12, 36);
     } else if (isGravCast) {
-      this.drawArm(ctx, 6, -101, 2.15 * gP.active, 0.32, 20, 19.5, 9.6, 8.4, '#27272a', '#8d5524', '#4ade80');
+      this.drawArm(ctx, 6, -101, 2.15 * gP.active, 0.32, 20, 19.5, 9.6, 8.4, sleeveCol2, '#8d5524', '#4ade80');
     } else if (pk) {
       const liftAng = pkP < 0.34 ? 0.52 : (0.52 + Math.min(1, (pkP - 0.34) / 0.56) * 0.58);
-      this.drawArm(ctx, 6, -101, liftAng, 0.5, 19.5, 19, 9.6, 8.4, '#27272a', '#8d5524', '#eab308');
+      this.drawArm(ctx, 6, -101, liftAng, 0.5, 19.5, 19, 9.6, 8.4, sleeveCol2, '#8d5524', cuffCol);
     } else if (isThrow) {
-      this.drawArm(ctx, 6, -100, 0.2 + 1.5 * tP, 0.35, 21, 20, 9.8, 8.6, '#27272a', '#8d5524', '#eab308');
+      this.drawArm(ctx, 6, -100, 0.2 + 1.5 * tP, 0.35, 21, 20, 9.8, 8.6, sleeveCol2, '#8d5524', cuffCol);
     } else if (isPunch) {
-      this.drawArm(ctx, 6, -100, -0.25 + 1.8 * pP, 1.3 * (1 - pP) + 0.1, 22, 21.5, 10, 8.8, '#27272a', '#8d5524', '#eab308', true);
+      this.drawArm(ctx, 6, -100, -0.25 + 1.8 * pP, 1.3 * (1 - pP) + 0.1, 22, 21.5, 10, 8.8, sleeveCol2, '#8d5524', cuffCol, true);
     } else if (p.item && p.item.type !== 'bone') {
       const holdAng = p.item.type === 'crate' ? 0.92 : 0.58;
-      this.drawArm(ctx, 6, -101, holdAng, 0.68, 19.5, 19, 9.6, 8.4, '#27272a', '#8d5524', '#eab308');
+      this.drawArm(ctx, 6, -101, holdAng, 0.68, 19.5, 19, 9.6, 8.4, sleeveCol2, '#8d5524', cuffCol);
     } else {
-      this.drawArm(ctx, 6, -101, moving ? walk * 0.52 - 0.1 : -0.1 - breath * 0.03, 1.25, 19.5, 19, 9.6, 8.4, '#27272a', '#8d5524', '#eab308');
+      this.drawArm(ctx, 6, -101, moving ? walk * 0.52 - 0.1 : -0.1 - breath * 0.03, 1.25, 19.5, 19, 9.6, 8.4, sleeveCol2, '#8d5524', cuffCol);
     }
 
     if (p.item) {
@@ -520,7 +633,10 @@
       : (isGravCast ? -0.16 : ((p._dyn ? p._dyn.lean : 0) * 0.7));
     const dyn = this.updateStandFollow ? this.updateStandFollow(p, targetSX, targetSY, desiredLean, isRemote ? 16 : 13) : { standX: targetSX, standY: targetSY, standLean: desiredLean, dragX: 0, dragY: 0 };
 
-    ctx.translate(dyn.standX, dyn.standY + hover);
+    const isDodging = (p.mihDodgeTimer || 0) > 0;
+    const dodgeCurve = isDodging ? Math.sin((1 - p.mihDodgeTimer / 0.24) * Math.PI) : 0;
+    const dodgeShiftX = isDodging ? (p.mihDodgeDir || 1) * 26 * dodgeCurve : 0;
+    ctx.translate(dyn.standX + dodgeShiftX, dyn.standY + hover);
     ctx.scale(sFacing, 1);
     ctx.translate(0, -64);
     ctx.rotate(dyn.standLean);

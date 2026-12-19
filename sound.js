@@ -14,6 +14,17 @@ window.SOUND = {
   },
   voiceDuckActive: false,
   _activeVoiceChar: null,
+  charVoiceSpecs: {
+    pucci: {
+      path: 'sounds/made-in-heaven-(anime)---enrico-pucci-made-with-Voicemod.mp3',
+      volume: 0.78
+    },
+    jolyne: {
+      path: 'sounds/yare-yare-dawa-made-with-Voicemod.mp3',
+      volume: 0.42
+    }
+  },
+  charVoiceAudios: {},
   pucciVoiceAudio: null,
   pucciVoiceVolume: 0.78,
   charSelectAudio: null,
@@ -35,11 +46,37 @@ window.SOUND = {
     slash: 'sounds/slash.mp3',
     block: 'sounds/block.mp3',
     string: 'sounds/string.mp3',
-    mih: 'sounds/made_in_heaven_test_animationyoutubetomp3.mp3'
+    mih: 'sounds/made_in_heaven_test_animationyoutubetomp3.mp3',
+    ts_start: 'sounds/za-warudo-time-stop-louder.mp3',
+    ts_sfx: 'sounds/za-warudo-sfx-no-voice.mp3',
+    ts_end: 'sounds/dio-time-start.mp3',
+    road_roller: 'sounds/hd_-stardust-crusaders-road-roller-damp3.mp3',
+    knife_throw: 'sounds/a-sharp-swing-of-a-sharp-knife.mp3'
   },
 
+  _sampleDurations: {},
+  tsMusicPaused: false,
+  tsSavedBattleTime: 0,
   shaGearAudio: null,
   shaGearPlaying: false,
+  walkAudio: null,
+  walkPlaying: false,
+  walkVolume: 0.24,
+  bloodDrainAudio: null,
+  bloodDrainPlaying: false,
+  _bloodDrainLoopTimer: null,
+  _tsStartSnd: null,
+  _tsStartTimer: null,
+  _tsEndSnd: null,
+  _tsEndTimer: null,
+  _dioUltSnd: null,
+  _dioUltTimer: null,
+  _dioUltFadeTimer: null,
+  _dioUltTsSfxSnd: null,
+  _dioUltTsSfxTimer: null,
+  _dioKnifeSnd: null,
+  _dioKnifeTimer: null,
+  _lastKnifePlayAt: 0,
 
   init() {
     if (!this.ctx) {
@@ -74,8 +111,16 @@ window.SOUND = {
       const audio = new Audio();
       audio.preload = 'auto';
       audio.src = path;
+      audio.addEventListener('loadedmetadata', () => {
+        if (audio.duration && isFinite(audio.duration)) {
+          this._sampleDurations[key] = audio.duration;
+        }
+      });
       audio.addEventListener('loadeddata', () => {
         this.available[key] = true;
+        if (audio.duration && isFinite(audio.duration)) {
+          this._sampleDurations[key] = audio.duration;
+        }
       }, { once: true });
       audio.addEventListener('error', () => {
         this.available[key] = false;
@@ -93,6 +138,34 @@ window.SOUND = {
     }, { once: true });
     this.shaGearAudio = gear;
 
+    const walk = new Audio('sounds/fast-walking-on-a-concrete-surface.mp3');
+    walk.loop = true;
+    walk.preload = 'auto';
+    walk.volume = this.walkVolume;
+    walk._ready = true;
+    walk.addEventListener('error', () => {
+      walk._ready = false;
+    }, { once: true });
+    this.walkAudio = walk;
+
+    const blood = new Audio('sounds/dcb1f3dca74d638.mp3');
+    blood.loop = false;
+    blood.preload = 'auto';
+    blood.volume = 0.80;
+    blood._ready = true;
+    blood.addEventListener('ended', () => {
+      if (this.bloodDrainPlaying && !this.muted) {
+        try {
+          blood.currentTime = 0;
+          blood.play().catch(() => {});
+        } catch (e) {}
+      }
+    });
+    blood.addEventListener('error', () => {
+      blood._ready = false;
+    }, { once: true });
+    this.bloodDrainAudio = blood;
+
     ['lobby', 'battle'].forEach((trackName) => {
       const a = new Audio(`sounds/bgm_${trackName}.mp3`);
       a.loop = true;
@@ -105,24 +178,31 @@ window.SOUND = {
       this.bgm[trackName] = a;
     });
 
-    // Одноразовая голосовая реплика Энрико Пуччи при выборе персонажа (без зацикливания, единый экземпляр)
-    const pucciVoice = new Audio('sounds/made-in-heaven-(anime)---enrico-pucci-made-with-Voicemod.mp3');
-    pucciVoice.loop = false;
-    pucciVoice.preload = 'auto';
-    pucciVoice.volume = this.pucciVoiceVolume;
-    pucciVoice._ready = true;
-    pucciVoice.addEventListener('ended', () => {
-      try {
-        pucciVoice.pause();
-        pucciVoice.currentTime = 0;
-      } catch (e) {}
-      this.setLobbyDuck(false);
-    });
-    pucciVoice.addEventListener('error', () => {
-      pucciVoice._ready = false;
-      this.setLobbyDuck(false);
-    }, { once: true });
-    this.pucciVoiceAudio = pucciVoice;
+    // Одноразовые голосовые реплики при выборе персонажей (без зацикливания, единый экземпляр на персонажа)
+    for (const [charId, spec] of Object.entries(this.charVoiceSpecs)) {
+      const voice = new Audio(spec.path);
+      voice.loop = false;
+      voice.preload = 'auto';
+      voice.volume = spec.volume;
+      voice._ready = true;
+      voice.addEventListener('ended', () => {
+        try {
+          voice.pause();
+          voice.currentTime = 0;
+        } catch (e) {}
+        if (this._activeVoiceChar === charId) {
+          this.setLobbyDuck(false);
+        }
+      });
+      voice.addEventListener('error', () => {
+        voice._ready = false;
+        if (this._activeVoiceChar === charId) {
+          this.setLobbyDuck(false);
+        }
+      }, { once: true });
+      this.charVoiceAudios[charId] = voice;
+    }
+    this.pucciVoiceAudio = this.charVoiceAudios.pucci || null;
 
     // Звук нажатия кнопки выбора персонажа (индивидуально сниженная громкость 30% без влияния на остальные звуки)
     const charSel = new Audio(encodeURI('sounds/выбор перса.wav'));
@@ -202,9 +282,74 @@ window.SOUND = {
     }, 35);
   },
 
-  stopPucciVoice() {
-    const voice = this.pucciVoiceAudio;
-    if (voice) {
+  updateWalkLoop(active) {
+    const walk = this.walkAudio;
+    if (!walk || !walk._ready) return;
+
+    const shouldPlay = Boolean(active) && !this.muted && this.unlocked;
+    if (shouldPlay) {
+      if (walk.paused) {
+        walk.loop = true;
+        walk.volume = this.walkVolume;
+        walk.play().catch(() => {});
+      }
+      this.walkPlaying = true;
+    } else {
+      if (!walk.paused || this.walkPlaying) {
+        try {
+          walk.pause();
+          walk.currentTime = 0;
+        } catch (e) {}
+      }
+      this.walkPlaying = false;
+    }
+  },
+
+  updateBloodDrainLoop(active) {
+    const blood = this.bloodDrainAudio;
+    if (!blood || !blood._ready) return;
+
+    const shouldPlay = Boolean(active) && !this.muted && this.unlocked;
+    if (shouldPlay) {
+      if (!this.bloodDrainPlaying) {
+        this.bloodDrainPlaying = true;
+        try {
+          blood.volume = 0.80;
+          blood.currentTime = 0;
+          blood.play().catch(() => {});
+        } catch (e) {}
+        if (this._bloodDrainLoopTimer) {
+          clearInterval(this._bloodDrainLoopTimer);
+        }
+        // Цикличное воспроизведение строго первой секунды аудиофайла
+        this._bloodDrainLoopTimer = setInterval(() => {
+          if (!this.bloodDrainPlaying || this.muted) return;
+          if ((blood.currentTime || 0) >= 0.98) {
+            try {
+              blood.currentTime = 0;
+              if (blood.paused) blood.play().catch(() => {});
+            } catch (e) {}
+          }
+        }, 35);
+      }
+    } else {
+      if (this._bloodDrainLoopTimer) {
+        clearInterval(this._bloodDrainLoopTimer);
+        this._bloodDrainLoopTimer = null;
+      }
+      if (!blood.paused || this.bloodDrainPlaying) {
+        try {
+          blood.pause();
+          blood.currentTime = 0;
+        } catch (e) {}
+      }
+      this.bloodDrainPlaying = false;
+    }
+  },
+
+  stopCharVoices() {
+    for (const voice of Object.values(this.charVoiceAudios)) {
+      if (!voice) continue;
       try {
         if (!voice.paused) voice.pause();
         voice.currentTime = 0;
@@ -213,31 +358,37 @@ window.SOUND = {
     this.setLobbyDuck(false);
   },
 
+  stopPucciVoice() {
+    this.stopCharVoices();
+  },
+
   setCharSelectMusic(charId) {
     const nextChar = charId || null;
-    if (nextChar === 'pucci') {
-      // Если Пуччи уже выбран, не дублируем и не перезапускаем реплику
-      if (this._activeVoiceChar === 'pucci') return;
-      this._activeVoiceChar = 'pucci';
-      this.playPucciVoice();
+    if (nextChar && this.charVoiceSpecs[nextChar]) {
+      // Если персонаж уже выбран, не дублируем и не перезапускаем реплику
+      if (this._activeVoiceChar === nextChar) return;
+      this.stopCharVoices();
+      this._activeVoiceChar = nextChar;
+      this.playCharVoice(nextChar);
       return;
     }
 
     this._activeVoiceChar = nextChar;
-    this.stopPucciVoice();
+    this.stopCharVoices();
   },
 
-  playPucciVoice() {
+  playCharVoice(charId) {
     if (this.muted) return false;
-    const voice = this.pucciVoiceAudio;
-    if (!voice || voice._ready === false) return false;
+    const voice = this.charVoiceAudios[charId];
+    const spec = this.charVoiceSpecs[charId];
+    if (!voice || !spec || voice._ready === false) return false;
 
     try {
       if (!voice.paused) {
         voice.pause();
       }
       voice.loop = false;
-      voice.volume = this.pucciVoiceVolume;
+      voice.volume = spec.volume;
       voice.currentTime = 0;
       this.setLobbyDuck(true);
       const p = voice.play();
@@ -251,6 +402,10 @@ window.SOUND = {
       this.setLobbyDuck(false);
       return false;
     }
+  },
+
+  playPucciVoice() {
+    return this.playCharVoice('pucci');
   },
 
   playCharSelect() {
@@ -296,10 +451,14 @@ window.SOUND = {
     }
 
     if (!this.muted && this.unlocked && activeTrack && activeTrack._ready) {
-      if (targetName === 'battle') {
-        try { activeTrack.currentTime = 0; } catch (e) {}
+      if (targetName === 'battle' && (this.tsMusicPaused || (window.G && window.G.timeStop && window.G.timeStop.active))) {
+        // Во время Time Stop музыка боя не запускается и не сбрасывается
+      } else {
+        if (targetName === 'battle') {
+          try { activeTrack.currentTime = 0; } catch (e) {}
+        }
+        activeTrack.play().catch(() => {});
       }
-      activeTrack.play().catch(() => {});
     }
 
     this.bgm.fadeTimer = setInterval(() => {
@@ -316,7 +475,7 @@ window.SOUND = {
         }
       }
 
-      if (activeTrack && !this.muted && activeTrack._ready) {
+      if (activeTrack && !this.muted && activeTrack._ready && !(targetName === 'battle' && this.tsMusicPaused)) {
         if (Math.abs(activeTrack.volume - targetVol) > 0.03) {
           activeTrack.volume += activeTrack.volume < targetVol ? 0.035 : -0.035;
           activeTrack.volume = Math.max(0, Math.min(1, activeTrack.volume));
@@ -337,26 +496,68 @@ window.SOUND = {
     this.switchMusic(this.getDesiredMusicTrack());
   },
 
+  pauseBattleMusicForTimeStop() {
+    const battle = this.bgm.battle;
+    if (!this.tsMusicPaused && battle) {
+      this.tsSavedBattleTime = battle.currentTime || 0;
+    }
+    this.tsMusicPaused = true;
+    if (this.bgm.fadeTimer) {
+      clearInterval(this.bgm.fadeTimer);
+      this.bgm.fadeTimer = null;
+    }
+    if (battle && !battle.paused) {
+      try {
+        battle.pause();
+      } catch (e) {}
+    }
+  },
+
+  resumeBattleMusicFromTimeStop() {
+    if (window.G && window.G.timeStop && window.G.timeStop.active) return;
+    if (!this.tsMusicPaused) return;
+    this.tsMusicPaused = false;
+
+    if (this.muted || !this.unlocked || this.getDesiredMusicTrack() !== 'battle') return;
+    const battle = this.bgm.battle;
+    if (!battle || !battle._ready) return;
+    try {
+      const saved = this.tsSavedBattleTime || 0;
+      if (Math.abs((battle.currentTime || 0) - saved) > 0.05) {
+        battle.currentTime = saved;
+      }
+    } catch (e) {}
+    battle.volume = this.getTrackTargetVolume('battle');
+    if (battle.paused) {
+      battle.play().catch(() => {});
+    }
+  },
+
   startMusicWatcher() {
     setInterval(() => {
       const G = window.G;
       const inBattle = Boolean(G && G.mode === 'play');
+      const inTs = Boolean(G && G.timeStop && G.timeStop.active);
       const hasShaOnField = inBattle && Boolean(
         (G.p1 && G.p1.hp > 0 && G.p1.stand && G.p1.stand.sha && G.p1.stand.sha.active) ||
         (G.enemy && G.enemy.hp > 0 && G.enemy.stand && G.enemy.stand.sha && G.enemy.stand.sha.active)
       );
       this.updateShaGearLoop(hasShaOnField);
+      if (!inBattle) {
+        this.updateWalkLoop(false);
+        this.updateBloodDrainLoop(false);
+      }
 
       // Если мы в бою или покинули шаг выбора персонажа — останавливаем реплику и снимаем приглушение
       if (inBattle && this._activeVoiceChar !== null) {
         this._activeVoiceChar = null;
-        this.stopPucciVoice();
+        this.stopCharVoices();
       } else if (this._activeVoiceChar !== null && typeof document !== 'undefined') {
         const selScreen = document.getElementById('select-screen');
         const charStep = document.getElementById('menu-step-char');
         if ((selScreen && selScreen.classList.contains('hidden')) || (charStep && charStep.classList.contains('hidden'))) {
           this._activeVoiceChar = null;
-          this.stopPucciVoice();
+          this.stopCharVoices();
         }
       }
 
@@ -365,8 +566,17 @@ window.SOUND = {
       if (this.bgm.current !== desired) {
         this.switchMusic(desired);
       }
+      if (inBattle && inTs) {
+        if (!this.tsMusicPaused) {
+          this.pauseBattleMusicForTimeStop();
+        }
+        return;
+      }
+      if (this.tsMusicPaused && (!inBattle || !inTs)) {
+        this.resumeBattleMusicFromTimeStop();
+      }
       const curTrack = this.bgm[desired];
-      if (curTrack && !this.muted && curTrack.paused && curTrack._ready) {
+      if (curTrack && !this.muted && curTrack.paused && curTrack._ready && !(desired === 'battle' && this.tsMusicPaused)) {
         curTrack.volume = this.getTrackTargetVolume(desired);
         curTrack.play().catch(() => {});
       }
@@ -404,8 +614,155 @@ window.SOUND = {
     }
   },
 
-  playTimeStop(isStart = true) {
+  _stopTrackedSound(sndProp, timerProp) {
+    if (this[timerProp]) {
+      clearTimeout(this[timerProp]);
+      this[timerProp] = null;
+    }
+    const snd = this[sndProp];
+    if (snd) {
+      try {
+        snd.pause();
+        snd.currentTime = 0;
+      } catch (e) {}
+      this[sndProp] = null;
+    }
+  },
+
+  stopDioRoadRollerAudio() {
+    if (this._dioUltFadeTimer) {
+      clearInterval(this._dioUltFadeTimer);
+      this._dioUltFadeTimer = null;
+    }
+    this._stopTrackedSound('_dioUltSnd', '_dioUltTimer');
+  },
+
+  playDioKnifeThrow() {
+    if (this.muted) return false;
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (now - (this._lastKnifePlayAt || 0) < 120) return false;
+    this._lastKnifePlayAt = now;
+    return this._playTrackedSample('knife_throw', 0.82, 1.2, '_dioKnifeSnd', '_dioKnifeTimer');
+  },
+
+  playDioRoadRoller() {
+    if (this.muted || this.available['road_roller'] === false || !this.samples['road_roller']) return false;
+    this.stopDioRoadRollerAudio();
+    try {
+      const snd = this.samples['road_roller'].cloneNode();
+      const baseVol = 0.78;
+      snd.loop = false;
+      snd.volume = baseVol;
+      snd.currentTime = 0;
+      this._dioUltSnd = snd;
+
+      const playDur = 3.0;
+      const fadeDur = 0.80;
+      const fadeStartMs = Math.max(0, (playDur - fadeDur) * 1000);
+
+      this._dioUltTimer = setTimeout(() => {
+        if (this._dioUltSnd !== snd) return;
+        const stepMs = 25;
+        const totalSteps = Math.max(4, Math.round((fadeDur * 1000) / stepMs));
+        let step = 0;
+        this._dioUltFadeTimer = setInterval(() => {
+          if (this._dioUltSnd !== snd) {
+            clearInterval(this._dioUltFadeTimer);
+            this._dioUltFadeTimer = null;
+            return;
+          }
+          step += 1;
+          const t = Math.min(1, step / totalSteps);
+          const curve = (1 - t) * (1 - t);
+          snd.volume = Math.max(0, baseVol * curve);
+          if (t >= 1) {
+            this.stopDioRoadRollerAudio();
+          }
+        }, stepMs);
+      }, fadeStartMs);
+
+      snd.addEventListener('ended', () => {
+        if (this._dioUltSnd === snd) {
+          this.stopDioRoadRollerAudio();
+        }
+      }, { once: true });
+
+      const p = snd.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {});
+      }
+      return true;
+    } catch (e) {
+      this.stopDioRoadRollerAudio();
+      return false;
+    }
+  },
+
+  playDioUltTimeStopSfx() {
+    if (this.muted) return false;
+    return this._playTrackedSample('ts_sfx', 0.78, 2.5, '_dioUltTsSfxSnd', '_dioUltTsSfxTimer');
+  },
+
+  stopTimeStopAudio() {
+    this._stopTrackedSound('_tsStartSnd', '_tsStartTimer');
+    this._stopTrackedSound('_tsEndSnd', '_tsEndTimer');
+    this._stopTrackedSound('_dioKnifeSnd', '_dioKnifeTimer');
+    this._stopTrackedSound('_dioUltTsSfxSnd', '_dioUltTsSfxTimer');
+    this.stopDioRoadRollerAudio();
+    this.updateBloodDrainLoop(false);
+  },
+
+  _playTrackedSample(key, volume, maxDurationSec, sndProp, timerProp) {
+    if (this.muted || this.available[key] === false || !this.samples[key]) return false;
+    this._stopTrackedSound(sndProp, timerProp);
+    try {
+      const snd = this.samples[key].cloneNode();
+      snd.loop = false;
+      snd.volume = Math.min(1, Math.max(0, volume));
+      snd.currentTime = 0;
+      this[sndProp] = snd;
+      snd.addEventListener('ended', () => {
+        if (this[sndProp] === snd) {
+          this._stopTrackedSound(sndProp, timerProp);
+        }
+      }, { once: true });
+      const p = snd.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {});
+      }
+      if (maxDurationSec > 0) {
+        this[timerProp] = setTimeout(() => {
+          if (this[sndProp] === snd) {
+            this._stopTrackedSound(sndProp, timerProp);
+          }
+        }, maxDurationSec * 1000);
+      }
+      return true;
+    } catch (e) {
+      this._stopTrackedSound(sndProp, timerProp);
+      return false;
+    }
+  },
+
+  playTimeStop(isStart = true, isFirstTs = true) {
     if (this.muted) return;
+    if (isStart) {
+      if (isFirstTs) {
+        if (this._playTrackedSample('ts_start', 0.30, 4.0, '_tsStartSnd', '_tsStartTimer')) {
+          return;
+        }
+      } else {
+        if (this._playTrackedSample('ts_sfx', 0.78, 2.0, '_tsStartSnd', '_tsStartTimer')) {
+          return;
+        }
+      }
+    } else {
+      this._stopTrackedSound('_tsStartSnd', '_tsStartTimer');
+      if (this._playTrackedSample('ts_end', 0.85, 1.0, '_tsEndSnd', '_tsEndTimer')) {
+        return;
+      }
+    }
+
     this.init();
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
@@ -552,14 +909,17 @@ window.SOUND = {
     }
     if (this.muted) {
       this.updateShaGearLoop(false);
-      this.stopPucciVoice();
+      this.updateWalkLoop(false);
+      this.updateBloodDrainLoop(false);
+      this.stopTimeStopAudio();
+      this.stopCharVoices();
     }
     ['lobby', 'battle'].forEach((name) => {
       const tr = this.bgm[name];
       if (!tr) return;
       if (this.muted) {
         tr.pause();
-      } else if (this.bgm.current === name && this.unlocked && tr._ready) {
+      } else if (this.bgm.current === name && this.unlocked && tr._ready && !(name === 'battle' && this.tsMusicPaused)) {
         tr.volume = this.getTrackTargetVolume(name);
         tr.play().catch(() => {});
       }
@@ -851,6 +1211,157 @@ window.SOUND = {
       setTimeout(() => {
         this.playHit(i === 5);
       }, i * 160);
+    }
+  },
+
+  playGiornoLifeCreate() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t + idx * 0.045);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.14, t + idx * 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.045 + 0.28);
+      osc.connect(g);
+      g.connect(this.bus);
+      osc.start(t + idx * 0.045);
+      osc.stop(t + idx * 0.045 + 0.30);
+    });
+  },
+
+  playGiornoTreeGrow() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(90, t);
+    osc.frequency.exponentialRampToValueAtTime(240, t + 0.24);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    osc.connect(g);
+    g.connect(this.bus);
+    osc.start(t);
+    osc.stop(t + 0.30);
+  },
+
+  playGiornoTreeBreak() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(0.24);
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(900, t);
+    flt.frequency.exponentialRampToValueAtTime(160, t + 0.24);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.45, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.bus);
+    src.start(t);
+  },
+
+  playGiornoSnakeBite() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, t);
+    osc.frequency.exponentialRampToValueAtTime(140, t + 0.16);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.34, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(g);
+    g.connect(this.bus);
+    osc.start(t);
+    osc.stop(t + 0.19);
+  },
+
+  playGiornoReflect() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(880, t);
+    osc.frequency.exponentialRampToValueAtTime(320, t + 0.18);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.26, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.20);
+    osc.connect(g);
+    g.connect(this.bus);
+    osc.start(t);
+    osc.stop(t + 0.21);
+  },
+
+  playGiornoSlow() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(760, t);
+    osc.frequency.exponentialRampToValueAtTime(95, t + 0.55);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.38, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
+    osc.connect(g);
+    g.connect(this.bus);
+    osc.start(t);
+    osc.stop(t + 0.60);
+  },
+
+  playGerAwaken() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    [220, 329.63, 440, 659.25, 880].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t + idx * 0.12);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.26, t + idx * 0.12);
+      g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.12 + 0.85);
+      osc.connect(g);
+      g.connect(this.bus);
+      osc.start(t + idx * 0.12);
+      osc.stop(t + idx * 0.12 + 0.88);
+    });
+  },
+
+  playGerLoop() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 8; i++) {
+      const off = i * 0.44;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520 - i * 25, t + off);
+      osc.frequency.exponentialRampToValueAtTime(110, t + off + 0.25);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.28, t + off);
+      g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.30);
+      osc.connect(g);
+      g.connect(this.bus);
+      osc.start(t + off);
+      osc.stop(t + off + 0.32);
     }
   },
 

@@ -35,6 +35,13 @@ window.MENU = {
       { key: 'U', name: 'Знак / Ножи (в ОВ)', desc: 'Обычный режим: подготовка, побег за карту и прыжок со знаком на 220 урона (КД 16с). В ОВ: 7 ножей вокруг врага по 65 урона (макс. 455, 1 раз за ОВ).' },
       { key: 'I', name: 'Мощный удар ногой / Шквал (в ОВ)', desc: 'Обычный режим: дальний удар ногой на 75 урона с отбрасыванием (КД 6с). В ОВ: поза WRYYYY, смех и шквал из 12 ударов The World по 15 урона (макс. 180).' },
       { key: 'O / R', name: 'ROAD ROLLER / Кровь Джозефа', desc: '40 попаданий: сбрасывает каток и продавливает врага (25 нажатий атаки за 6с для спасения, иначе гибель). При HP < 15% (<330 HP, 1 раз за бой): кровь Джозефа (+45% HP постепенно, трансформация, сброс ОВ до 6с и снятие дебаффов).' }
+    ],
+    giorno: [
+      { key: 'Q', name: 'Gold Experience', desc: 'Стенд на 10с. Каждый 5-й удар создаёт бабочку (10с), каждый 12-й (40% шанс) замедляет время и даёт +100 урона на 3 удара.' },
+      { key: 'U', name: 'Дерево жизни', desc: 'Создаёт под Джорно дерево на 6с (можно спрыгнуть влево/вправо; КД 8с после разрушения). Атаки по дереву, бабочкам и пираньям отражают 60% урона и эффекты контроля.' },
+      { key: 'I', name: 'Змея (вблизи)', desc: 'Вырывает клок одежды врага и создаёт змею (250 урона при укусе + 150 урона ядом за 5с, КД 12с).' },
+      { key: 'O / R', name: 'MUDA-шквал + Пираньи (вблизи)', desc: 'Подбрасывающий шквал вверх на 400 урона, удар в землю и призыв 5 прыгающих пираний (по 30 урона, 60% отражение).' },
+      { key: 'E', name: 'Gold Experience Requiem', desc: 'После 35с боя падает Стрела Реквиема (враг может её уничтожить!). Подбор и вонзание стрелы даёт GER: полную неуязвимость и «Возврат к нулю» при любой атаке.' }
     ]
   },
 
@@ -85,10 +92,12 @@ window.MENU = {
     const bK = document.getElementById('btn-pick-kira');
     const bP = document.getElementById('btn-pick-pucci');
     const bD = document.getElementById('btn-pick-dio');
+    const bG = document.getElementById('btn-pick-giorno');
     if (bJ) bJ.classList.toggle('selected', charId === 'jolyne');
     if (bK) bK.classList.toggle('selected', charId === 'kira');
     if (bP) bP.classList.toggle('selected', charId === 'pucci');
     if (bD) bD.classList.toggle('selected', charId === 'dio');
+    if (bG) bG.classList.toggle('selected', charId === 'giorno');
 
     const skillsWrap = document.getElementById('skills-btn-wrap');
     if (skillsWrap) skillsWrap.classList.remove('hidden');
@@ -134,10 +143,12 @@ window.MENU = {
     const bK = document.getElementById('btn-pick-kira');
     const bP = document.getElementById('btn-pick-pucci');
     const bD = document.getElementById('btn-pick-dio');
+    const bG = document.getElementById('btn-pick-giorno');
     if (bJ) bJ.classList.remove('selected');
     if (bK) bK.classList.remove('selected');
     if (bP) bP.classList.remove('selected');
     if (bD) bD.classList.remove('selected');
+    if (bG) bG.classList.remove('selected');
 
     const skillsWrap = document.getElementById('skills-btn-wrap');
     const skillsPanel = document.getElementById('skills-panel');
@@ -194,7 +205,7 @@ window.MENU = {
     const box = document.getElementById('ready-status-box');
     const startBtn = document.getElementById('btn-start-match');
     if (!box) return;
-    const names = { kira: 'Кира', jolyne: 'Джолин', pucci: 'Пуччи', dio: 'Дио' };
+    const names = { kira: 'Кира', jolyne: 'Джолин', pucci: 'Пуччи', dio: 'Дио', giorno: 'Джорно' };
     const oppName = names[this.oppChar] || 'Выбирает...';
     box.innerHTML = `Вы: <strong>${this.myReady ? '✅ ГОТОВ' : '⏳ Выбор'}</strong> &nbsp;|&nbsp; Соперник (${oppName}): <strong>${this.oppReady ? '✅ ГОТОВ' : '⏳ Выбор'}</strong>`;
     if (startBtn && this.mode === 'online') {
@@ -208,8 +219,10 @@ window.MENU = {
     const myC = this.selectedChar || 'jolyne';
     const oppC = this.oppChar || (myC === 'jolyne' ? 'kira' : 'jolyne');
     if (G.net.isHost && G.startOnlineMatch) {
-      G.startOnlineMatch(true, myC, oppC);
-      if (G.sendNet) G.sendNet('host/start', { hostChar: myC, guestChar: oppC });
+      const matchId = 'm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+      if (window.NET) NET.resetSeqs(matchId);
+      G.startOnlineMatch(true, myC, oppC, matchId);
+      if (G.sendNet) G.sendNet('host/start', { hostChar: myC, guestChar: oppC, matchId });
     }
   },
 
@@ -278,6 +291,7 @@ window.MENU = {
     on('btn-pick-kira', () => this.selectChar('kira'));
     on('btn-pick-pucci', () => this.selectChar('pucci'));
     on('btn-pick-dio', () => this.selectChar('dio'));
+    on('btn-pick-giorno', () => this.selectChar('giorno'));
     on('btn-toggle-skills', () => this.toggleSkills());
     on('btn-start-match', () => this.handleStartOrReady());
 

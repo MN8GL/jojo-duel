@@ -42,6 +42,15 @@ window.RENDER = {
       bg: 'rgba(66, 32, 6, 0.85)',
       border: '#facc15'
     },
+    giorno: {
+      name: 'ДЖОРНО ДЖОВАННА',
+      stand: 'GOLD EXPERIENCE',
+      c1: '#fef08a',
+      c2: '#f472b6',
+      c3: '#fde047',
+      bg: 'rgba(80, 7, 36, 0.84)',
+      border: '#fde047'
+    },
     dummy: {
       name: 'МАНЕКЕН',
       stand: 'TRAINING TARGET',
@@ -89,6 +98,78 @@ window.RENDER = {
     }
   },
 
+  getSkillCooldownInfo(G, actName) {
+    const p1 = G && G.p1;
+    if (!p1 || !actName) return null;
+    const s = p1.stand || {};
+    const charId = p1.charId;
+    if (actName === 'st1') {
+      if (!s.active && (s.cd || 0) > 0 && !(charId === 'pucci' && (p1.pucciStage || 1) === 3) && !(charId === 'giorno' && p1.isGer)) {
+        return { rem: s.cd, max: 3.0 };
+      }
+      return null;
+    }
+    if (charId === 'giorno') {
+      if (actName === 'sp1' && !p1.giornoTree && (p1.giornoTreeCd || 0) > 0) return { rem: p1.giornoTreeCd, max: 8.0 };
+      if (actName === 'sp2' && (p1.giornoSnakeCd || 0) > 0) return { rem: p1.giornoSnakeCd, max: 12.0 };
+      return null;
+    }
+    if (charId === 'jolyne') {
+      if (actName === 'sp1' && (p1.chokeCd || 0) > 0) return { rem: p1.chokeCd, max: 9.5 };
+      if (actName === 'sp2' && (p1.unravelCd || 0) > 0) return { rem: p1.unravelCd, max: 5.0 };
+      return null;
+    }
+    if (charId === 'kira') {
+      if (actName === 'sp1' && !s.mine && (s.mineCd || 0) > 0) return { rem: s.mineCd, max: 7.0 };
+      if (actName === 'sp2' && !s.bubble && (s.bubbleCd || 0) > 0) return { rem: s.bubbleCd, max: 8.0 };
+      if (actName === 'st2' && !(s.active && s.mode === 2) && (s.shaCd || 0) > 0) return { rem: s.shaCd, max: 17.0 };
+      return null;
+    }
+    if (charId === 'dio') {
+      const dioInTs = Boolean(G.isTimeStoppedBy && G.isTimeStoppedBy(p1));
+      if (actName === 'st2' && (p1.dioTsCd || 0) > 0) return { rem: p1.dioTsCd, max: 18.0 };
+      if (actName === 'sp1' && !dioInTs && (p1.dioSignCd || 0) > 0) return { rem: p1.dioSignCd, max: 16.0 };
+      if (actName === 'sp2' && !dioInTs && (p1.dioKickCd || 0) > 0) return { rem: p1.dioKickCd, max: 6.0 };
+      return null;
+    }
+    if (charId === 'pucci') {
+      const st = p1.pucciStage || 1;
+      if (st === 1) {
+        if (actName === 'st2' && (p1.wsRushCd || 0) > 0) return { rem: p1.wsRushCd, max: 5.0 };
+        if (actName === 'sp1' && (p1.wsDiscCd || 0) > 0) return { rem: p1.wsDiscCd, max: 10.0 };
+        if (actName === 'sp2' && (p1.wsGunCd || 0) > 0) return { rem: p1.wsGunCd, max: 7.0 };
+        if (actName === 'ult' && (p1.wsSleepCd || 0) > 0) return { rem: p1.wsSleepCd, max: 18.0 };
+      } else if (st === 2) {
+        if (actName === 'sp1' && (p1.cmoonGravCd || 0) > 0) return { rem: p1.cmoonGravCd, max: 16.0 };
+        if (actName === 'sp2' && (p1.cmoonFlyCd || 0) > 0) return { rem: p1.cmoonFlyCd, max: 10.0 };
+      } else if (st === 3) {
+        if ((actName === 'sp1' || actName === 'sp2' || actName === 'st2') && (p1.mihDashCd || 0) > 0) {
+          return { rem: p1.mihDashCd, max: 2.0 };
+        }
+      }
+    }
+    return null;
+  },
+
+  updateCooldownVisuals(G) {
+    const rp = document.getElementById('right-pad');
+    if (!rp || !G || !G.p1) return;
+    const btns = rp.querySelectorAll('.btn[data-act]');
+    for (let i = 0; i < btns.length; i++) {
+      const btn = btns[i];
+      const act = btn.dataset.act;
+      const cd = this.getSkillCooldownInfo(G, act);
+      if (cd && cd.rem > 0 && cd.max > 0) {
+        const frac = Math.max(0, Math.min(1, 1 - cd.rem / cd.max));
+        btn.classList.add('on-cd');
+        btn.style.setProperty('--cd-deg', `${(frac * 360).toFixed(1)}deg`);
+      } else {
+        btn.classList.remove('on-cd');
+        btn.style.removeProperty('--cd-deg');
+      }
+    }
+  },
+
   buildControls(G, keys, acts) {
     const lp = document.getElementById('left-pad');
     const rp = document.getElementById('right-pad');
@@ -96,18 +177,29 @@ window.RENDER = {
 
     const s = G.p1.stand || {};
     const actionLock = G.getActionLock ? G.getActionLock(G.p1) : 'none';
+    const matchEnded = (G.p1.hp <= 0 || (G.enemy && G.enemy.hp <= 0)) ? 1 : 0;
     const sig = [
       G.charId,
       G.p1.pucciStage || 1,
+      matchEnded,
       s.active ? 1 : 0,
       s.mode || 0,
+      (s.cd || 0) > 0 ? 1 : 0,
+      (s.stamina || 0) >= 1.2 ? 1 : 0,
       s.mine ? 1 : 0,
       s.bubble ? 1 : 0,
+      s.remoteActive ? 1 : 0,
+      (G.p1.chokeCd || 0) > 0 ? 1 : 0,
+      (G.enemy && (G.enemy.choke || 0) > 0) ? 1 : 0,
+      (G.p1.unravel || 0) > 0 ? 1 : 0,
       (G.p1.unravelCd || 0) > 0 ? 1 : 0,
       (s.mineCd || 0) > 0 ? 1 : 0,
       (s.bubbleCd || 0) > 0 ? 1 : 0,
       (s.shaCd || 0) > 0 ? 1 : 0,
       (s.btdLock || 0) > 0 ? 1 : 0,
+      (G.p1.discStolenTimer || 0) > 0 ? 1 : 0,
+      (G.gravityDir || 0) !== 0 ? 1 : 0,
+      G.p1.cmoonFlying ? 1 : 0,
       (G.p1.hits || 0) >= (G.p1.ultReq || 10) ? 1 : 0,
       (G.p1.wsRushCd || 0) > 0 ? 1 : 0,
       (G.p1.wsDiscCd || 0) > 0 ? 1 : 0,
@@ -119,11 +211,24 @@ window.RENDER = {
       (G.p1.dioSignCd || 0) > 0 ? 1 : 0,
       (G.p1.dioKickCd || 0) > 0 ? 1 : 0,
       (G.p1.dioTsCd || 0) > 0 ? 1 : 0,
+      (G.timeStop && G.timeStop.active) ? 1 : 0,
+      (G.timeStop && (G.timeStop.introTimer || 0) > 0) ? 1 : 0,
       (G.isTimeStoppedBy && G.isTimeStoppedBy(G.p1)) ? 1 : 0,
       G.p1.dioKnivesUsedThisTs ? 1 : 0,
+      (G.canDioUseStandSkill && G.canDioUseStandSkill(G.p1, 'sp1')) ? 1 : 0,
       (G.canDioBloodDrain && G.canDioBloodDrain(G.p1)) ? 1 : 0,
       G.p1.dioHighForm ? 1 : 0,
       (G.p1.roadRollerTrapped || 0) > 0 ? 1 : 0,
+      G.p1.giornoTree ? 1 : 0,
+      (G.p1.giornoTreeCd || 0) > 0 ? 1 : 0,
+      (G.p1.giornoSnakeCd || 0) > 0 ? 1 : 0,
+      G.p1.charId === 'giorno' ? ((G.isGiornoInSnakeRange && G.isGiornoInSnakeRange(G.p1)) ? 1 : 0) : 0,
+      G.p1.charId === 'giorno' ? ((G.isGiornoInUltRange && G.isGiornoInUltRange(G.p1)) ? 1 : 0) : 0,
+      (G.getRequiemArrowPrompt && G.getRequiemArrowPrompt(G.p1)) || '',
+      G.p1.hasRequiemArrow ? 1 : 0,
+      G.p1.isGer ? 1 : 0,
+      (G.p1.gerAwakenTimer || 0) > 0 ? 1 : 0,
+      (G.canPerformPunch ? G.canPerformPunch(G.p1) : ((G.p1.punchStamina ?? 1) >= 1)) ? 1 : 0,
       actionLock
     ].join('|');
 
@@ -133,49 +238,87 @@ window.RENDER = {
     const { p1, charId } = G;
     const bubbleMode = charId === 'kira' && s.bubble;
     const pucciStage = p1.pucciStage || 1;
-    const canAct = (name) => (G.canPerformAction ? G.canPerformAction(p1, name) : true);
-    const blockLocked = bubbleMode || actionLock === 'btd' || actionLock === 'cc' || actionLock === 'mih_awaken' || actionLock === 'jolyne_ult' || actionLock === 'mih_dash' || actionLock === 'time_frozen' || actionLock === 'rr_trapped' || actionLock === 'dio_ult' || actionLock === 'dio_ability';
+    const isMatchOver = p1.hp <= 0 || (G.enemy && G.enemy.hp <= 0);
+    const discStolen = (p1.discStolenTimer || 0) > 0;
+    const isGravSide = (G.gravityDir || 0) !== 0 && !p1.cmoonFlying && !(charId === 'pucci' && pucciStage === 3);
+    const canAct = (name) => !isMatchOver && (G.canPerformAction ? G.canPerformAction(p1, name) : true);
+    const blockLocked = isMatchOver || bubbleMode || actionLock === 'btd' || actionLock === 'cc' || actionLock === 'mih_awaken' || actionLock === 'mih_awaken_freeze' || actionLock === 'jolyne_ult' || actionLock === 'giorno_ult' || actionLock === 'giorno_ability' || actionLock === 'giorno_tree' || actionLock === 'ger_awaken' || actionLock === 'ger_loop' || actionLock === 'mih_dash' || actionLock === 'time_frozen' || actionLock === 'rr_trapped' || actionLock === 'dio_ult' || actionLock === 'dio_ability' || actionLock === 'dio_ts_intro';
     const ctrlRoot = document.getElementById('controls');
     if (ctrlRoot) {
       ctrlRoot.dataset.char = charId;
       ctrlRoot.dataset.stage = String(pucciStage);
+      ctrlRoot.dataset.ger = p1.isGer ? '1' : '0';
     }
 
     const mkBtn = ({ cls = '', attr = '', icon = '', label = '', key = '', disabled = false }) => (
       `<button class="btn ${cls}" ${attr} ${disabled ? 'disabled' : ''}>` +
+        `<span class="btn-cd-overlay"></span>` +
         `${key ? `<span class="btn-key">${key}</span>` : ''}` +
         `<span class="btn-icon">${icon}</span>` +
         `<span class="btn-label">${label}</span>` +
       `</button>`
     );
 
+    const arrowPrompt = G.getRequiemArrowPrompt ? G.getRequiemArrowPrompt(p1) : null;
+    const itemBtnCls = arrowPrompt === 'destroy' ? 'action-btn utility-act detonate' : (arrowPrompt === 'stab' ? 'action-btn utility-act ult-ready' : (arrowPrompt === 'pickup' ? 'action-btn utility-act stand-on' : 'action-btn utility-act'));
+    const itemBtnIcon = arrowPrompt === 'destroy' ? '💥' : (arrowPrompt === 'stab' ? '✨' : (arrowPrompt === 'pickup' ? '🏹' : '📦'));
+    const itemBtnLabel = arrowPrompt === 'destroy' ? 'УНИЧТОЖИТЬ' : (arrowPrompt === 'stab' ? 'ВОТКНУТЬ' : (arrowPrompt === 'pickup' ? 'СТРЕЛА' : 'ВЕЩЬ'));
+
     // Группа 1: Основные боевые действия (без дублирования стрелок движения и прыжка)
-    const actionsRow = [
-      mkBtn({
-        cls: 'action-btn primary-act',
-        attr: 'data-act="kick"',
-        icon: '🦵',
-        label: 'НОГА',
-        key: 'K',
-        disabled: !canAct('kick')
-      }),
-      mkBtn({
-        cls: 'action-btn utility-act',
-        attr: 'data-k="ArrowDown"',
-        icon: '🛡',
-        label: 'БЛОК',
-        key: 'S',
-        disabled: blockLocked
-      }),
-      mkBtn({
-        cls: 'action-btn utility-act',
-        attr: 'data-act="item"',
-        icon: '📦',
-        label: 'ВЕЩЬ',
-        key: 'E',
-        disabled: !canAct('item')
-      })
-    ].join('');
+    const seatedOnTree = Boolean(charId === 'giorno' && p1.giornoTree && p1.giornoTree.seated);
+    const actionsRow = seatedOnTree
+      ? [
+          mkBtn({
+            cls: 'action-btn primary-act stand-on',
+            attr: 'data-act="treeJumpLeft"',
+            icon: '⬅',
+            label: 'ВЛЕВО',
+            key: 'A',
+            disabled: false
+          }),
+          mkBtn({
+            cls: 'action-btn utility-act',
+            attr: 'data-k="ArrowDown"',
+            icon: '🛡',
+            label: 'БЛОК',
+            key: 'S',
+            disabled: true
+          }),
+          mkBtn({
+            cls: 'action-btn primary-act stand-on',
+            attr: 'data-act="treeJumpRight"',
+            icon: '➡',
+            label: 'ВПРАВО',
+            key: 'D',
+            disabled: false
+          })
+        ].join('')
+      : [
+          mkBtn({
+            cls: 'action-btn primary-act',
+            attr: 'data-act="kick"',
+            icon: '🦵',
+            label: 'НОГА',
+            key: 'K',
+            disabled: !canAct('kick')
+          }),
+          mkBtn({
+            cls: 'action-btn utility-act',
+            attr: 'data-k="ArrowDown"',
+            icon: '🛡',
+            label: 'БЛОК',
+            key: 'S',
+            disabled: blockLocked
+          }),
+          mkBtn({
+            cls: itemBtnCls,
+            attr: 'data-act="item"',
+            icon: itemBtnIcon,
+            label: itemBtnLabel,
+            key: 'E',
+            disabled: !canAct('item')
+          })
+        ].join('');
 
     lp.innerHTML =
       `<div class="pad-header"><span class="pad-title">ДЕЙСТВИЯ</span></div>` +
@@ -194,17 +337,23 @@ window.RENDER = {
     let standTag = 'STONE FREE';
     let skillsBtns = [];
 
+    const st1Blocked = s.btdLock > 0 || discStolen || (!s.active && ((s.cd || 0) > 0 || (s.stamina || 0) < 1.2));
+
     if (charId === 'jolyne') {
       standTag = 'STONE FREE';
+      const jSt1Dis = st1Blocked || !canAct('st1');
+      const jSp1Dis = !s.active || (p1.chokeCd || 0) > 0 || (G.enemy && (G.enemy.choke || 0) > 0) || !canAct('sp1');
+      const jSp2Dis = !s.active || (p1.unravelCd || 0) > 0 || (p1.unravel || 0) > 0 || !canAct('sp2');
+      const jUltDis = p1.hits < p1.ultReq || !canAct('ult');
       skillsBtns = [
         punchBtn,
         mkBtn({
-          cls: `skill-btn stand-skill stand ${s.active ? 'stand-on' : ''}`,
+          cls: `skill-btn stand-skill stand ${s.active && !jSt1Dis ? 'stand-on' : ''}`,
           attr: 'data-act="st1"',
           icon: s.active ? '✖' : '★',
           label: s.active ? 'ОТЗОВ' : 'СТЕНД',
           key: 'Q',
-          disabled: !canAct('st1')
+          disabled: jSt1Dis
         }),
         mkBtn({
           cls: 'skill-btn',
@@ -212,7 +361,7 @@ window.RENDER = {
           icon: '🧵',
           label: 'ДУШИТЬ',
           key: 'U',
-          disabled: !s.active || !canAct('sp1')
+          disabled: jSp1Dis
         }),
         mkBtn({
           cls: 'skill-btn',
@@ -220,37 +369,42 @@ window.RENDER = {
           icon: '🌀',
           label: 'НИТИ',
           key: 'I',
-          disabled: p1.unravelCd > 0 || !canAct('sp2')
+          disabled: jSp2Dis
         }),
         mkBtn({
-          cls: `skill-btn ult-skill ${p1.hits >= p1.ultReq && canAct('ult') ? 'ult-ready' : ''}`,
+          cls: `skill-btn ult-skill ${!jUltDis ? 'ult-ready' : ''}`,
           attr: 'data-act="ult"',
           icon: '⚡',
           label: 'УЛЬТА',
           key: 'O/R',
-          disabled: p1.hits < p1.ultReq || !canAct('ult')
+          disabled: jUltDis
         })
       ];
     } else if (charId === 'kira') {
       standTag = 'KILLER QUEEN';
       const m1 = s.active && s.mode === 1, m2 = s.active && s.mode === 2;
+      const kSt1Dis = m2 || s.btdLock > 0 || discStolen || (!m1 && ((s.cd || 0) > 0 || (s.stamina || 0) < 1.2)) || !canAct('st1');
+      const kSp1Dis = !m1 || (!s.mine && ((s.mineCd || 0) > 0 || isGravSide)) || !canAct('sp1');
+      const kSp2Dis = !m1 || (s.bubbleCd || 0) > 0 || Boolean(s.bubble) || !canAct('sp2');
+      const kSt2Dis = m1 || (!m2 && ((s.shaCd || 0) > 0 || isGravSide)) || s.btdLock > 0 || discStolen || !canAct('st2');
+      const kUltDis = p1.hits < p1.ultReq || !canAct('ult');
       skillsBtns = [
         punchBtn,
         mkBtn({
-          cls: `skill-btn stand-skill kira-m ${m1 ? 'stand-on' : ''}`,
+          cls: `skill-btn stand-skill kira-m ${m1 && !kSt1Dis ? 'stand-on' : ''}`,
           attr: 'data-act="st1"',
           icon: m1 ? '✖' : '🐱',
           label: m1 ? 'ОТЗОВ' : 'РЕЖ 1',
           key: 'Q',
-          disabled: m2 || s.btdLock > 0 || !canAct('st1')
+          disabled: kSt1Dis
         }),
         mkBtn({
-          cls: `skill-btn ${s.mine ? 'detonate' : ''}`,
+          cls: `skill-btn ${s.mine && !kSp1Dis ? 'detonate' : ''}`,
           attr: 'data-act="sp1"',
           icon: s.mine ? '💥' : '💣',
           label: s.mine ? 'ВЗРЫВ' : 'МИНА',
           key: 'U',
-          disabled: !m1 || (!s.mine && s.mineCd > 0) || !canAct('sp1')
+          disabled: kSp1Dis
         }),
         mkBtn({
           cls: 'skill-btn',
@@ -258,47 +412,52 @@ window.RENDER = {
           icon: '🟢',
           label: 'ПУЗЫРЬ',
           key: 'I',
-          disabled: !m1 || s.bubbleCd > 0 || s.bubble || !canAct('sp2')
+          disabled: kSp2Dis
         }),
         mkBtn({
-          cls: `skill-btn stand-skill kira-m ${m2 ? 'stand-on' : ''}`,
+          cls: `skill-btn stand-skill kira-m ${m2 && !kSt2Dis ? 'stand-on' : ''}`,
           attr: 'data-act="st2"',
           icon: m2 ? '✖' : '💣',
           label: m2 ? 'ОТЗОВ' : 'ТАНК',
           key: 'X',
-          disabled: m1 || s.shaCd > 0 || s.btdLock > 0 || !canAct('st2')
+          disabled: kSt2Dis
         }),
         mkBtn({
-          cls: `skill-btn ult-skill ${p1.hits >= p1.ultReq && canAct('ult') ? 'ult-ready' : ''}`,
+          cls: `skill-btn ult-skill ${!kUltDis ? 'ult-ready' : ''}`,
           attr: 'data-act="ult"',
           icon: '⏳',
           label: 'BTD',
           key: 'O/R',
-          disabled: p1.hits < p1.ultReq || !canAct('ult')
+          disabled: kUltDis
         })
       ];
     } else if (charId === 'dio') {
       const dioInTs = Boolean(G.isTimeStoppedBy && G.isTimeStoppedBy(p1));
       const bloodReady = Boolean(G.canDioBloodDrain && G.canDioBloodDrain(p1));
-      const ultReady = (bloodReady || p1.hits >= p1.ultReq) && canAct('ult');
+      const dSt1Dis = st1Blocked || !canAct('st1');
+      const dSt2Dis = isMatchOver || !(G.canDioUseTimeStop ? G.canDioUseTimeStop(p1) : ((p1.dioTsCd || 0) <= 0 && !(G.timeStop && G.timeStop.active) && canAct('st2')));
+      const dSp1Dis = isMatchOver || !(G.canDioUseStandSkill ? G.canDioUseStandSkill(p1, 'sp1') : (s.active && canAct('sp1')));
+      const dSp2Dis = isMatchOver || !(G.canDioUseStandSkill ? G.canDioUseStandSkill(p1, 'sp2') : (s.active && canAct('sp2')));
+      const dUltDis = (!bloodReady && p1.hits < p1.ultReq) || !canAct('ult');
+      const ultReady = !dUltDis;
       standTag = dioInTs ? 'ZA WARUDO!' : (p1.dioHighForm ? 'HIGH DIO • TW' : 'THE WORLD');
       skillsBtns = [
         punchBtn,
         mkBtn({
-          cls: `skill-btn stand-skill stand ${s.active ? 'stand-on' : ''}`,
+          cls: `skill-btn stand-skill stand ${s.active && !dSt1Dis ? 'stand-on' : ''}`,
           attr: 'data-act="st1"',
           icon: s.active ? '✖' : '★',
           label: s.active ? 'ОТЗОВ' : 'TW',
           key: 'Q',
-          disabled: !canAct('st1')
+          disabled: dSt1Dis
         }),
         mkBtn({
-          cls: `skill-btn stand-skill ${dioInTs ? 'stand-on' : ''}`,
+          cls: `skill-btn stand-skill ${dioInTs && !dSt2Dis ? 'stand-on' : ''}`,
           attr: 'data-act="st2"',
           icon: '⏱',
           label: 'ОВ',
           key: 'X',
-          disabled: !(G.canDioUseTimeStop ? G.canDioUseTimeStop(p1) : ((p1.dioTsCd || 0) <= 0 && !(G.timeStop && G.timeStop.active) && canAct('st2')))
+          disabled: dSt2Dis
         }),
         mkBtn({
           cls: 'skill-btn',
@@ -306,7 +465,7 @@ window.RENDER = {
           icon: dioInTs ? '🔪' : '🛑',
           label: dioInTs ? 'НОЖИ' : 'ЗНАК',
           key: 'U',
-          disabled: !(G.canDioUseStandSkill ? G.canDioUseStandSkill(p1, 'sp1') : (s.active && canAct('sp1')))
+          disabled: dSp1Dis
         }),
         mkBtn({
           cls: 'skill-btn',
@@ -314,7 +473,7 @@ window.RENDER = {
           icon: dioInTs ? '💥' : '🦶',
           label: dioInTs ? 'ШКВАЛ' : 'КИК',
           key: 'I',
-          disabled: !(G.canDioUseStandSkill ? G.canDioUseStandSkill(p1, 'sp2') : (s.active && canAct('sp2')))
+          disabled: dSp2Dis
         }),
         mkBtn({
           cls: `skill-btn ult-skill ${ultReady ? 'ult-ready' : ''}`,
@@ -322,21 +481,67 @@ window.RENDER = {
           icon: bloodReady ? '🩸' : '🚜',
           label: bloodReady ? 'КРОВЬ' : 'ROLLER',
           key: 'O/R',
-          disabled: (!bloodReady && p1.hits < p1.ultReq) || !canAct('ult')
+          disabled: dUltDis
+        })
+      ];
+    } else if (charId === 'giorno') {
+      standTag = p1.isGer ? 'GOLD EXPERIENCE REQUIEM' : 'GOLD EXPERIENCE';
+      const gSt1Dis = p1.isGer || st1Blocked || !canAct('st1');
+      const gSp1Dis = !s.active || Boolean(p1.giornoTree) || (p1.giornoTreeCd || 0) > 0 || !canAct('sp1');
+      const gSp2Dis = !s.active || (p1.giornoSnakeCd || 0) > 0 || !(G.isGiornoInSnakeRange && G.isGiornoInSnakeRange(p1)) || !canAct('sp2');
+      const gUltDis = p1.hits < p1.ultReq || !(G.isGiornoInUltRange && G.isGiornoInUltRange(p1)) || !canAct('ult');
+      skillsBtns = [
+        punchBtn,
+        mkBtn({
+          cls: `skill-btn stand-skill stand ${s.active && !gSt1Dis ? 'stand-on' : ''}`,
+          attr: 'data-act="st1"',
+          icon: p1.isGer ? '👑' : (s.active ? '✖' : '🐞'),
+          label: p1.isGer ? 'GER' : (s.active ? 'ОТЗОВ' : 'GE'),
+          key: 'Q',
+          disabled: gSt1Dis
+        }),
+        mkBtn({
+          cls: 'skill-btn',
+          attr: 'data-act="sp1"',
+          icon: '🌳',
+          label: p1.giornoTree ? 'СИДИТ' : 'ДЕРЕВО',
+          key: 'U',
+          disabled: gSp1Dis
+        }),
+        mkBtn({
+          cls: 'skill-btn',
+          attr: 'data-act="sp2"',
+          icon: '🐍',
+          label: 'ЗМЕЯ',
+          key: 'I',
+          disabled: gSp2Dis
+        }),
+        mkBtn({
+          cls: `skill-btn ult-skill ${!gUltDis ? 'ult-ready' : ''}`,
+          attr: 'data-act="ult"',
+          icon: '🐟',
+          label: 'ШКВАЛ',
+          key: 'O/R',
+          disabled: gUltDis
         })
       ];
     } else {
       if (pucciStage === 1) {
         standTag = 'WHITESNAKE';
+        const p1St1Dis = st1Blocked || !canAct('st1');
+        const p1St2Dis = !s.active || s.remoteActive || (p1.wsRushCd || 0) > 0 || !canAct('st2');
+        const p1Sp1Dis = !s.active || s.remoteActive || (p1.wsDiscCd || 0) > 0 || !canAct('sp1');
+        const p1Sp2Dis = !s.active || (p1.wsGunCd || 0) > 0 || !canAct('sp2');
+        const p1UltDis = p1.hits < p1.ultReq || s.remoteActive || (p1.wsSleepCd || 0) > 0 || !canAct('ult');
         skillsBtns = [
           punchBtn,
           mkBtn({
-            cls: `skill-btn stand-skill stand ${s.active ? 'stand-on' : ''}`,
+            cls: `skill-btn stand-skill stand ${s.active && !p1St1Dis ? 'stand-on' : ''}`,
             attr: 'data-act="st1"',
             icon: s.active ? '✖' : '✝',
             label: s.active ? 'ОТЗОВ' : 'WS',
             key: 'Q',
-            disabled: !canAct('st1')
+            disabled: p1St1Dis
           }),
           mkBtn({
             cls: 'skill-btn',
@@ -344,7 +549,7 @@ window.RENDER = {
             icon: '⚡',
             label: 'ПОДЛЁТ',
             key: 'X',
-            disabled: !s.active || (p1.wsRushCd || 0) > 0 || !canAct('st2')
+            disabled: p1St2Dis
           }),
           mkBtn({
             cls: 'skill-btn',
@@ -352,7 +557,7 @@ window.RENDER = {
             icon: '💿',
             label: 'ДИСК',
             key: 'U',
-            disabled: !s.active || (p1.wsDiscCd || 0) > 0 || !canAct('sp1')
+            disabled: p1Sp1Dis
           }),
           mkBtn({
             cls: 'skill-btn',
@@ -360,28 +565,32 @@ window.RENDER = {
             icon: '🔫',
             label: 'ОГОНЬ',
             key: 'I',
-            disabled: !s.active || (p1.wsGunCd || 0) > 0 || !canAct('sp2')
+            disabled: p1Sp2Dis
           }),
           mkBtn({
-            cls: `skill-btn ult-skill ${p1.hits >= p1.ultReq && (p1.wsSleepCd || 0) <= 0 && canAct('ult') ? 'ult-ready' : ''}`,
+            cls: `skill-btn ult-skill ${!p1UltDis ? 'ult-ready' : ''}`,
             attr: 'data-act="ult"',
             icon: '💤',
             label: 'СОН',
             key: 'O/R',
-            disabled: p1.hits < p1.ultReq || (p1.wsSleepCd || 0) > 0 || !canAct('ult')
+            disabled: p1UltDis
           })
         ];
       } else if (pucciStage === 2) {
         standTag = 'C-MOON';
+        const p2St1Dis = st1Blocked || !canAct('st1');
+        const p2Sp1Dis = !s.active || (p1.cmoonGravCd || 0) > 0 || !canAct('sp1');
+        const p2Sp2Dis = !s.active || (p1.cmoonFlyCd || 0) > 0 || Boolean(p1.cmoonFlying) || !canAct('sp2');
+        const p2UltDis = p1.hits < p1.ultReq || !canAct('ult');
         skillsBtns = [
           punchBtn,
           mkBtn({
-            cls: `skill-btn stand-skill stand ${s.active ? 'stand-on' : ''}`,
+            cls: `skill-btn stand-skill stand ${s.active && !p2St1Dis ? 'stand-on' : ''}`,
             attr: 'data-act="st1"',
             icon: s.active ? '✖' : '🌑',
             label: s.active ? 'ОТЗОВ' : 'C-MOON',
             key: 'Q',
-            disabled: !canAct('st1')
+            disabled: p2St1Dis
           }),
           mkBtn({
             cls: 'skill-btn',
@@ -389,7 +598,7 @@ window.RENDER = {
             icon: '🌀',
             label: 'ГРАВИ',
             key: 'U',
-            disabled: !s.active || (p1.cmoonGravCd || 0) > 0 || !canAct('sp1')
+            disabled: p2Sp1Dis
           }),
           mkBtn({
             cls: 'skill-btn',
@@ -397,45 +606,48 @@ window.RENDER = {
             icon: '🕊',
             label: 'ПОЛЁТ',
             key: 'I',
-            disabled: !s.active || (p1.cmoonFlyCd || 0) > 0 || !canAct('sp2')
+            disabled: p2Sp2Dis
           }),
           mkBtn({
-            cls: `skill-btn ult-skill ${p1.hits >= p1.ultReq && canAct('ult') ? 'ult-ready' : ''}`,
+            cls: `skill-btn ult-skill ${!p2UltDis ? 'ult-ready' : ''}`,
             attr: 'data-act="ult"',
             icon: '💥',
             label: 'УДАР',
             key: 'O/R',
-            disabled: p1.hits < p1.ultReq || !canAct('ult')
+            disabled: p2UltDis
           })
         ];
       } else {
         standTag = 'MADE IN HEAVEN';
         const canDash = (p1.mihTime || 0) >= 14 && (p1.mihDashCd || 0) <= 0;
+        const mSp1Dis = !canDash || !canAct('sp1');
+        const mSp2Dis = !canDash || !canAct('sp2');
+        const mSt2Dis = !canDash || !canAct('st2');
         skillsBtns = [
           punchBtn,
           mkBtn({
-            cls: `skill-btn ${canDash && canAct('sp1') ? 'ult-ready' : ''}`,
+            cls: `skill-btn ${!mSp1Dis ? 'ult-ready' : ''}`,
             attr: 'data-act="sp1"',
             icon: '➡',
             label: 'ГОРИЗ',
             key: 'U',
-            disabled: !canDash || !canAct('sp1')
+            disabled: mSp1Dis
           }),
           mkBtn({
-            cls: `skill-btn ${canDash && canAct('sp2') ? 'ult-ready' : ''}`,
+            cls: `skill-btn ${!mSp2Dis ? 'ult-ready' : ''}`,
             attr: 'data-act="sp2"',
             icon: '⬆',
             label: 'ВЕРТ',
             key: 'I',
-            disabled: !canDash || !canAct('sp2')
+            disabled: mSp2Dis
           }),
           mkBtn({
-            cls: `skill-btn ${canDash && canAct('st2') ? 'ult-ready' : ''}`,
+            cls: `skill-btn ${!mSt2Dis ? 'ult-ready' : ''}`,
             attr: 'data-act="st2"',
             icon: '↗',
             label: 'ДИАГ',
             key: 'X',
-            disabled: !canDash || !canAct('st2')
+            disabled: mSt2Dis
           })
         ];
       }
@@ -444,6 +656,7 @@ window.RENDER = {
     rp.innerHTML =
       `<div class="pad-header pad-header-skills"><span class="pad-title">★ СПОСОБНОСТИ</span><span class="pad-stand-tag">${standTag}</span></div>` +
       `<div class="pad-row">${skillsBtns.join('')}</div>`;
+    this.updateCooldownVisuals(G);
 
     document.querySelectorAll('#controls .btn').forEach(btn => {
       const k = btn.dataset.k, act = btn.dataset.act;
@@ -478,7 +691,7 @@ window.RENDER = {
         const drawY = Math.max(layout.minWallY, Math.min(layout.maxWallY, sha.y || groundY));
         ctx.translate(wallX, drawY);
         ctx.rotate(-G.currentTilt);
-        FIGHTERS.drawSHA(ctx, { ...sha, x: 0, y: 0, facing: sha.facing * (-gDir) });
+        FIGHTERS.drawSHA(ctx, { ...sha, x: 0, y: 0, facing: sha.facing });
       } else {
         FIGHTERS.drawSHA(ctx, { ...sha, y: groundY });
       }
@@ -642,6 +855,9 @@ window.RENDER = {
       } else if (fake.charId === 'dio') {
         if (FIGHTERS.drawTheWorld) FIGHTERS.drawTheWorld(ctx, fake);
         if (FIGHTERS.drawDio) FIGHTERS.drawDio(ctx, fake);
+      } else if (fake.charId === 'giorno') {
+        if (FIGHTERS.drawGoldExperience) FIGHTERS.drawGoldExperience(ctx, fake);
+        if (FIGHTERS.drawGiorno) FIGHTERS.drawGiorno(ctx, fake);
       } else {
         if (FIGHTERS.drawStoneFree) FIGHTERS.drawStoneFree(ctx, fake);
         if (FIGHTERS.drawJolyne) FIGHTERS.drawJolyne(ctx, fake);
@@ -1108,6 +1324,11 @@ window.RENDER = {
           FIGHTERS.drawDio(targetCtx, fighter);
           if (FIGHTERS.drawTheWorld) FIGHTERS.drawTheWorld(targetCtx, fighter);
         }
+      } else if (fighter.charId === 'giorno') {
+        if (FIGHTERS.drawGiorno) {
+          FIGHTERS.drawGiorno(targetCtx, fighter);
+          if (FIGHTERS.drawGoldExperience) FIGHTERS.drawGoldExperience(targetCtx, fighter);
+        }
       } else {
         FIGHTERS.drawJolyne(targetCtx, fighter);
         FIGHTERS.drawStoneFree(targetCtx, fighter);
@@ -1299,16 +1520,27 @@ window.RENDER = {
 
       // Предупреждение у края экрана, пока Дио готовится вылететь со Знаком
       if (fighter.dioSign && fighter.dioSign.phase === 'wait') {
-        const warnX = fighter.dioSign.edge === -1 ? 46 : W - 46;
+        const sgGDir = G.gravityDir || 0;
         ctx.save();
+        if (sgGDir !== 0) {
+          const wallX = sgGDir === -1 ? layout.leftWallX : layout.rightWallX;
+          const warnY = fighter.dioSign.edge === -1
+            ? (sgGDir === 1 ? layout.maxWallY - 24 : layout.minWallY + 24)
+            : (sgGDir === 1 ? layout.minWallY + 24 : layout.maxWallY - 24);
+          ctx.translate(wallX - sgGDir * 115, warnY);
+          ctx.rotate(-G.currentTilt);
+        } else {
+          const warnX = fighter.dioSign.edge === -1 ? 46 : W - 46;
+          ctx.translate(warnX, groundY - 115);
+        }
         ctx.font = '900 18px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#facc15';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 4;
         const txt = fighter.dioSign.edge === -1 ? '⚠ 🛑 →' : '← 🛑 ⚠';
-        ctx.strokeText(txt, warnX, groundY - 115);
-        ctx.fillText(txt, warnX, groundY - 115);
+        ctx.strokeText(txt, 0, 0);
+        ctx.fillText(txt, 0, 0);
         ctx.restore();
       }
     };
@@ -1342,6 +1574,9 @@ window.RENDER = {
             vy: pr.vy
           });
         }
+      }
+      if (window.FIGHTERS && FIGHTERS.drawGiornoWorldEntities) {
+        FIGHTERS.drawGiornoWorldEntities(ctx, G, W, H, groundY, layout);
       }
     };
 
@@ -1393,6 +1628,17 @@ window.RENDER = {
     }
 
     if (window.EFFECTS) EFFECTS.draw(ctx);
+
+    if (G.giornoSlowState && G.giornoSlowState.active) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(139, 92, 246, 0.14)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+
+    if (G.gerLoop && G.gerLoop.active && window.FIGHTERS && FIGHTERS.drawGerLoopOverlay) {
+      FIGHTERS.drawGerLoopOverlay(ctx, W, H, G);
+    }
 
     // Визуальные эффекты Остановки Времени (световая волна, обратная волна, отмотка времени)
     if (window.EFFECTS && EFFECTS.drawTimeStopEffects) {

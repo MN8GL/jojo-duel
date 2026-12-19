@@ -452,30 +452,42 @@
     const shakeY = vibeAmp > 0 ? Math.abs(Math.cos(Date.now() * 0.11)) * (vibeAmp * 0.45) : 0;
     const alpha = rr.alpha !== undefined ? rr.alpha : 1;
 
+    const gTilt = (window.G && G.currentTilt) ? G.currentTilt : 0;
+    const gDir = (window.G && G.gravityDir) ? G.gravityDir : 0;
+
     ctx.save();
     ctx.globalAlpha = alpha;
+    if (Math.abs(gTilt) > 0.002) {
+      ctx.translate(rr.x, rr.y);
+      ctx.rotate(-gTilt);
+      ctx.translate(-rr.x, -rr.y);
+    }
 
     // 1. Стилизованная красная лужа крови под катком (растёт постепенно по мере продавливания)
     const groundY = (window.G && G.groundY) ? G.groundY : rr.y;
+    const layout = (gDir !== 0 && window.G && G.getGravityLayout) ? G.getGravityLayout(window.innerWidth || 1200, window.innerHeight || 720) : null;
+    const wallX = layout ? (gDir === -1 ? layout.leftWallX : layout.rightWallX) : 0;
+    const distGround = gDir !== 0 ? Math.max(0, Math.abs(wallX - rr.x)) : Math.max(0, groundY - rr.y);
     const bloodPool = rr.bloodPool || 0;
     if (bloodPool > 0.01) {
       const rx = 38 + bloodPool * 112;
       const ry = 5 + bloodPool * 11;
+      const poolY = rr.y + distGround + 1;
       ctx.save();
       ctx.fillStyle = 'rgba(185, 28, 28, 0.72)';
       ctx.beginPath();
-      ctx.ellipse(rr.x + (rr.facing || 1) * 8, groundY + 1, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(rr.x + (rr.facing || 1) * 8, poolY, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = 'rgba(127, 29, 29, 0.90)';
       ctx.beginPath();
-      ctx.ellipse(rr.x + (rr.facing || 1) * 4, groundY + 1, rx * 0.74, ry * 0.72, 0, 0, Math.PI * 2);
+      ctx.ellipse(rr.x + (rr.facing || 1) * 4, poolY, rx * 0.74, ry * 0.72, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Стилизованные алые блики в стиле JoJo
       ctx.fillStyle = 'rgba(248, 113, 113, 0.45)';
       ctx.beginPath();
-      ctx.ellipse(rr.x - rx * 0.25, groundY - 1, rx * 0.22, ry * 0.25, 0, 0, Math.PI * 2);
+      ctx.ellipse(rr.x - rx * 0.25, poolY - 2, rx * 0.22, ry * 0.25, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -485,7 +497,6 @@
 
     // Тень под асфальтоукладчиком на земле
     if (window.G) {
-      const distGround = Math.max(0, G.groundY - rr.y);
       const sRatio = Math.max(0.25, 1 - distGround / 440);
       ctx.fillStyle = `rgba(0, 0, 0, ${0.22 + sRatio * 0.45})`;
       ctx.beginPath();
@@ -592,8 +603,11 @@
     const highForm = morph >= 0.55;
     const inTs = Boolean(window.G && G.timeStop && G.timeStop.active && G.timeStop.owner === p);
     const mv = this.getMoveSpeed(p);
+    const isBarrage = Boolean(p.dioBarrage && p.dioBarrage.timer > 0);
+    const isTsIntro = Boolean(window.G && G.timeStop && G.timeStop.active && G.timeStop.owner === p && (G.timeStop.introTimer || 0) > 0);
+    const isSpreadLaugh = isBarrage || isTsIntro;
     const isRunning = Math.abs(p.vx || 0) > 260;
-    const moving = mv.isMoving && p.anim !== 'kick' && !p.dioBarrage && !p.dioBlood && !p.dioRoadRoller && !(p.dioSign && p.dioSign.phase === 'prep');
+    const moving = mv.isMoving && p.anim !== 'kick' && !isSpreadLaugh && !p.dioBlood && !p.dioRoadRoller && !(p.dioSign && p.dioSign.phase === 'prep');
     const walk = moving ? Math.sin(mv.walkPhase) * (isRunning ? 0.68 : 0.52) : 0;
     const t = Date.now() * 0.014;
     const breath = Math.sin(Date.now() * 0.0048);
@@ -606,7 +620,6 @@
     const isPowerKick = p.anim === 'dioPowerKick';
     const isPunch = p.anim === 'punch';
     const isThrow = p.anim === 'throw';
-    const isBarrage = Boolean(p.dioBarrage && p.dioBarrage.timer > 0);
     const isKnifeJump = Boolean(p.dioKnifeJump && p.dioKnifeJump > 0);
     const isSign = Boolean(p.dioSign && (p.dioSign.phase === 'prep' || p.dioSign.phase === 'leap' || p.dioSign.phase === 'strike' || p.dioSign.phase === 'recover'));
     const isSignLeap = Boolean(p.dioSign && p.dioSign.phase === 'leap');
@@ -623,7 +636,7 @@
     if (!p.onGround && !isSignLeap && !isRRCrush) targetLean = (p.vy || 0) < 0 ? -0.10 : 0.12;
     if (pk) targetLean = pkP < 0.34 ? 0.34 : (0.34 * (1 - Math.min(1, (pkP - 0.34) / 0.56)));
     else if (isThrow) targetLean = 0.18 * tP;
-    else if (isBarrage) targetLean = -0.36 + Math.sin(t * 2.4) * 0.07; // Культовая поза WRYYYY + смех
+    else if (isSpreadLaugh) targetLean = -0.36 + Math.sin(t * 2.4) * 0.07; // Культовая поза WRYYYY + смех
     else if (isKnifeJump) targetLean = -0.24 + (1 - p.dioKnifeJump / 0.56) * 0.34;
     else if (p.dioSign && p.dioSign.phase === 'prep') targetLean = 0.32;
     else if (isSign && p.dioSign.phase === 'strike') targetLean = 0.30;
@@ -719,7 +732,7 @@
     const sleeveFront = highForm ? '#27272a' : '#facc15';
 
     // Задняя рука
-    if (isBarrage) {
+    if (isSpreadLaugh) {
       this.drawArm(ctx, -8, -101, -0.92 + Math.sin(t * 3.2) * 0.14, 0.72, 20, 19, 10, 8.6, sleeveBack, '#f2cfb2', '#22c55e');
     } else if (isRRCrush) {
       const m1 = Math.sin(t * 7.5) * 0.85;
@@ -774,8 +787,8 @@
     ctx.fill();
 
     // Голова Дио
-    const headTilt = isBarrage ? (-0.36 + Math.sin(t * 4) * 0.08) : (isSignLeap ? -0.14 : (isBlood && p.dioBlood.phase === 'drain' ? -0.18 : 0));
-    this.drawDioHead(ctx, 0, -120, headTilt, morph, isBarrage || isRRCrush || (isBlood && p.dioBlood.phase === 'drain'), p.vx || 0);
+    const headTilt = isSpreadLaugh ? (-0.36 + Math.sin(t * 4) * 0.08) : (isSignLeap ? -0.14 : (isBlood && p.dioBlood.phase === 'drain' ? -0.18 : 0));
+    this.drawDioHead(ctx, 0, -120, headTilt, morph, isSpreadLaugh || isRRCrush || (isBlood && p.dioBlood.phase === 'drain'), p.vx || 0);
 
     // Передняя рука + предметы/сцены
     if (p.blocking) {
@@ -783,7 +796,7 @@
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 2.8;
       ctx.strokeRect(9, -114, 12, 36);
-    } else if (isBarrage) {
+    } else if (isSpreadLaugh) {
       this.drawArm(ctx, 8, -101, 1.15 + Math.sin(t * 3.4) * 0.18, 0.62, 20, 19, 10, 8.8, sleeveFront, '#f2cfb2', '#22c55e');
     } else if (isRRCrush) {
       const m2 = Math.cos(t * 7.5) * 0.85;
@@ -889,6 +902,8 @@
     if (!s || !s.active || p.dioOffscreen) return;
 
     const isBarrage = Boolean(p.dioBarrage && p.dioBarrage.timer > 0);
+    const isTsIntro = Boolean(window.G && G.timeStop && G.timeStop.active && G.timeStop.owner === p && (G.timeStop.introTimer || 0) > 0);
+    const isSpreadLaugh = isBarrage || isTsIntro;
     const br = p.dioBarrage;
     const t = Date.now() * 0.007;
     const hover = Math.sin(t) * 5.2;

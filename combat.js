@@ -1,10 +1,11 @@
 window.COMBAT = {
-  addHit(state, dmg, x, y, color = '#38bdf8', heavy = false) {
+  addHit(state, dmg, x, y, color = '#38bdf8', heavy = false, opts = {}) {
     const { p1, enemy } = state;
     if (!enemy || enemy.hp <= 0) return;
+    if (state.isPucciMihAwakening && state.isPucciMihAwakening(enemy)) return;
 
     if (state.dealDamageToTarget) {
-      state.dealDamageToTarget(p1, enemy, dmg, x, y, color, heavy);
+      state.dealDamageToTarget(p1, enemy, dmg, x, y, color, heavy, opts);
       return;
     }
 
@@ -26,6 +27,7 @@ window.COMBAT = {
   hitPlayer(state, dmg, x, y, color = '#e63946', heavy = false) {
     const { p1, enemy } = state;
     if (!p1 || p1.hp <= 0) return;
+    if (state.isPucciMihAwakening && state.isPucciMihAwakening(p1)) return;
 
     if (state.dealDamageToTarget && enemy) {
       state.dealDamageToTarget(enemy, p1, dmg, x, y, color, heavy);
@@ -58,20 +60,27 @@ window.COMBAT = {
 
     const isPucci = charId === 'pucci';
     const isDio = charId === 'dio';
+    const isGiorno = charId === 'giorno';
     const dioInTs = isDio && Boolean(state.isTimeStoppedBy && state.isTimeStoppedBy(p1));
     const st = p1.pucciStage || 1;
     const mihBonus = (isPucci && st === 3) ? Math.floor(Math.min(25, p1.mihTime || 0) / 2) * 20 : 0;
 
     const color = isDio
       ? '#facc15'
-      : (isPucci
-        ? (st === 3 ? '#fde047' : (st === 2 ? '#4ade80' : '#e2e8f0'))
-        : (charId === 'jolyne' ? '#38bdf8' : '#ff70a6'));
+      : (isGiorno
+        ? '#fde047'
+        : (isPucci
+          ? (st === 3 ? '#fde047' : (st === 2 ? '#4ade80' : '#e2e8f0'))
+          : (charId === 'jolyne' ? '#38bdf8' : '#ff70a6')));
 
     const gDir = state.gravityDir || 0;
     const isGravSide = gDir !== 0 && !p1.cmoonFlying && !(isPucci && st === 3);
-    const standActive = state.isStandAttackActive ? state.isStandAttackActive(p1) : ((s.active && (charId === 'jolyne' || isPucci || s.mode === 1)) || (isPucci && st === 3));
+    const standActive = state.isStandAttackActive ? state.isStandAttackActive(p1) : ((s.active && (charId === 'jolyne' || charId === 'giorno' || isPucci || s.mode === 1)) || (isPucci && st === 3));
     if (!standActive && state.canPerformBaseAttack && !state.canPerformBaseAttack(p1)) return;
+    if (type === 'punch') {
+      if (state.canPerformPunch && !state.canPerformPunch(p1)) return;
+      if (state.consumePunchStamina) state.consumePunchStamina(p1);
+    }
     const reach = standActive ? 185 : 115;
 
     const hitOriginX = (isPucci && st === 1 && s.remoteActive) ? s.remoteX : p1.x;
@@ -94,37 +103,42 @@ window.COMBAT = {
 
     if (standActive) {
       s.anim = type;
-      s.animDur = dioInTs ? (type === 'kick' ? 0.29 : 0.17) : (type === 'kick' ? 0.38 : 0.22);
+      s.animDur = type === 'kick' ? 0.38 : 0.22;
       s.animTimer = s.animDur;
       const slashX = isGravSide ? (hitOriginX - gDir * 75) : (hitOriginX + p1.facing * 75);
       const slashY = isGravSide ? (hitOriginY + sDir * 75) : ay;
       if (window.EFFECTS) EFFECTS.addSlash(slashX, slashY, p1.facing, color, type === 'kick');
+
+      let standDmg = 24;
+      if (isDio) {
+        standDmg = type === 'kick' ? 28 : 22;
+      } else if (isGiorno) {
+        standDmg = type === 'kick' ? 30 : 24;
+      } else if (isPucci) {
+        if (st === 1) standDmg = type === 'kick' ? 27 : 19;
+        else if (st === 2) standDmg = type === 'kick' ? 32 : 27;
+        else standDmg = (type === 'kick' ? 25 : 20) + mihBonus;
+      } else if (charId === 'kira') {
+        standDmg = type === 'kick' ? 30 : 25;
+      } else {
+        standDmg = type === 'kick' ? 32 : 24;
+      }
+      if (state.hitGiornoCreations) {
+        state.hitGiornoCreations(p1, { x: slashX, y: slashY, rx: 85, ry: 85 }, { dmg: standDmg, originX: p1.x, knockback: 180, stun: 0.4 });
+      }
 
       const hitMatch = isGravSide
         ? (wallDy >= -25 && wallDy <= reach && Math.abs(targetX - hitOriginX) < 105)
         : (effDx >= -25 && effDx <= reach && Math.abs(enemy.y - p1.y) < 95);
 
       if (hitMatch) {
-        let dmg = 24;
-        if (isDio) {
-          dmg = (type === 'kick' ? 28 : 22) + (dioInTs ? 5 : 0);
-        } else if (isPucci) {
-          if (st === 1) dmg = type === 'kick' ? 27 : 19;
-          else if (st === 2) dmg = type === 'kick' ? 32 : 27;
-          else dmg = (type === 'kick' ? 25 : 20) + mihBonus;
-        } else if (charId === 'kira') {
-          dmg = type === 'kick' ? 30 : 25;
-        } else {
-          dmg = type === 'kick' ? 32 : 24;
-        }
-
         const sparkX = isGravSide ? (targetX - gDir * 65) : targetX;
         const sparkY = isGravSide ? enemy.y : (enemy.y - 70);
-        this.addHit(state, dmg, sparkX, sparkY, color, false);
+        this.addHit(state, standDmg, sparkX, sparkY, color, false, { isGeStandPunch: isGiorno && type === 'punch' });
         if (isDio && type === 'kick') p1.dioRecoilTimer = 0.14;
 
         if (isPucci && st === 2 && type === 'punch' && (enemy.cmoonInvertTimer || 0) <= 0) {
-          enemy.cmoonStack = (enemy.cmoonStack || 0) + dmg;
+          enemy.cmoonStack = (enemy.cmoonStack || 0) + standDmg;
           enemy.cmoonStackDecay = 3.0;
           if (enemy.cmoonStack >= 110) {
             enemy.cmoonStack = 0;
@@ -138,19 +152,25 @@ window.COMBAT = {
         cd: type === 'kick' ? 0.52 : 0.42
       };
       p1.anim = type;
-      p1.animDur = dioInTs ? baseCfg.animDur * 0.78 : baseCfg.animDur;
+      p1.animDur = baseCfg.animDur;
       p1.animTimer = p1.animDur;
-      p1.attackCd = dioInTs ? baseCfg.cd * 0.70 : baseCfg.cd;
+      p1.attackCd = baseCfg.cd;
       if (window.EFFECTS) EFFECTS.addSlash(ax, ay, p1.facing, dioInTs ? '#fde047' : '#ffffff', type === 'kick');
+
+      const baseDmg = isDio
+        ? (type === 'kick' ? 19 : 14)
+        : (isGiorno
+          ? (type === 'kick' ? 18 : 14)
+          : (isPucci ? (type === 'kick' ? 15 : 9) : (type === 'kick' ? 20 : 14)));
+      if (state.hitGiornoCreations) {
+        state.hitGiornoCreations(p1, { x: ax, y: ay, rx: 68, ry: 68 }, { dmg: baseDmg, originX: p1.x, knockback: 140, stun: 0.35 });
+      }
 
       const hitMatch = isGravSide
         ? (wallDy >= -20 && wallDy <= reach && Math.abs(enemy.x - hitOriginX) < 95)
         : (dx >= -20 && dx <= reach && Math.abs(enemy.y - p1.y) < 85);
 
       if (hitMatch) {
-        const baseDmg = isDio
-          ? ((type === 'kick' ? 19 : 14) + (dioInTs ? 5 : 0))
-          : (isPucci ? (type === 'kick' ? 15 : 9) : (type === 'kick' ? 20 : 14));
         const sparkX = isGravSide ? (enemy.x - gDir * 60) : enemy.x;
         const sparkY = isGravSide ? enemy.y : (enemy.y - 65);
         this.addHit(state, baseDmg, sparkX, sparkY, dioInTs ? '#fde047' : '#ffffff', false);
@@ -183,8 +203,19 @@ window.COMBAT = {
     const bx = s.bubble.x, by = s.bubble.y;
     if (window.EFFECTS) EFFECTS.addExplosion(bx, by, '#80ed99', 130);
     if (Math.hypot(enemy.x - bx, (enemy.y - 65) - by) < 120) {
-      this.addHit(state, 300, enemy.x, enemy.y - 65, '#80ed99', true);
-      if (state.applyExplosionKnockback) state.applyExplosionKnockback(enemy, bx, 420);
+      if ((state.isPucciMihAwakening && state.isPucciMihAwakening(enemy)) || (state.isGiornoGerAwakening && state.isGiornoGerAwakening(enemy))) {
+        // Неуязвим во время пробуждения
+      } else if (state.isGiornoGer && state.isGiornoGer(enemy)) {
+        state.triggerGerLoop(enemy, p1);
+      } else if (state.isPucciMihRangedImmune && state.isPucciMihRangedImmune(enemy)) {
+        if (state.triggerPucciMihDodge) state.triggerPucciMihDodge(enemy, bx);
+      } else {
+        this.addHit(state, 170, enemy.x, enemy.y - 65, '#80ed99', true);
+        if (state.applyExplosionKnockback) state.applyExplosionKnockback(enemy, bx, 420);
+      }
+    }
+    if (state.hitGiornoCreations) {
+      state.hitGiornoCreations(p1, { x: bx, y: by, rx: 120, ry: 120 }, { dmg: 170, knockback: 420, heavy: true, originX: bx });
     }
     s.bubble = null;
     if (state.rebuildUI) state.rebuildUI();
@@ -197,8 +228,19 @@ window.COMBAT = {
     const bx = es.bubble.x, by = es.bubble.y;
     if (window.EFFECTS) EFFECTS.addExplosion(bx, by, '#80ed99', 130);
     if (Math.hypot(p1.x - bx, (p1.y - 65) - by) < 120) {
-      this.hitPlayer(state, 300, p1.x, p1.y - 65, '#80ed99', true);
-      if (state.applyExplosionKnockback) state.applyExplosionKnockback(p1, bx, 420);
+      if ((state.isPucciMihAwakening && state.isPucciMihAwakening(p1)) || (state.isGiornoGerAwakening && state.isGiornoGerAwakening(p1))) {
+        // Неуязвим во время пробуждения
+      } else if (state.isGiornoGer && state.isGiornoGer(p1)) {
+        state.triggerGerLoop(p1, enemy);
+      } else if (state.isPucciMihRangedImmune && state.isPucciMihRangedImmune(p1)) {
+        if (state.triggerPucciMihDodge) state.triggerPucciMihDodge(p1, bx);
+      } else {
+        this.hitPlayer(state, 170, p1.x, p1.y - 65, '#80ed99', true);
+        if (state.applyExplosionKnockback) state.applyExplosionKnockback(p1, bx, 420);
+      }
+    }
+    if (state.hitGiornoCreations) {
+      state.hitGiornoCreations(enemy, { x: bx, y: by, rx: 120, ry: 120 }, { dmg: 170, knockback: 420, heavy: true, originX: bx });
     }
     es.bubble = null;
   },
@@ -262,6 +304,7 @@ window.COMBAT = {
       } else if (st === 2) {
         enemy.hits = 0;
         es.active = true;
+        if (state.interruptJolyneUlt) state.interruptJolyneUlt(p1, enemy);
         p1.cmoonSlamTimer = 1.8;
         p1.cmoonSlamCount = 3;
         p1.cmoonSlamTick = 0.45;
@@ -328,27 +371,14 @@ window.COMBAT = {
     }
 
     if (st === 3 && (enemy.mihTime || 0) >= 14) {
-      if ((enemy.mihDashCd || 0) <= 0 && (enemy.mihDashTimer || 0) <= 0) {
-        const cur = enemy.mihCorner || 0;
-        const nextCorner = [0, 1, 2, 3].filter(c => c !== cur)[Math.floor(Math.random() * 3)];
-        const getPt = (idx) => {
-          const padX = 58, topY = 165;
-          if (idx === 0) return { x: padX, y: groundY };
-          if (idx === 1) return { x: W - padX, y: groundY };
-          if (idx === 2) return { x: W - padX, y: topY };
-          return { x: padX, y: topY };
-        };
-        const sPt = getPt(cur), ePt = getPt(nextCorner);
-        enemy.mihCorner = nextCorner;
-        enemy.mihDashCd = 4.0;
-        enemy.mihDashTimer = 0.32;
-        enemy.mihDashStartX = sPt.x;
-        enemy.mihDashStartY = sPt.y;
-        enemy.mihDashTargetX = ePt.x;
-        enemy.mihDashTargetY = ePt.y;
-        enemy.mihDashHitDone = false;
+      if ((enemy.mihDashCd || 0) <= 0 && (enemy.mihDashTimer || 0) <= 0 && (enemy.mihPerching ? Math.random() < 0.05 : Math.random() < 0.08)) {
+        if (window.GAME_CORE && GAME_CORE.triggerMihCornerDash) {
+          const dirs = enemy.mihPerching ? ['vert', 'diag', 'horiz'] : ['horiz', 'vert', 'diag'];
+          GAME_CORE.triggerMihCornerDash(enemy, p1, dirs[Math.floor(Math.random() * dirs.length)]);
+        }
+      } else if (enemy.mihPerching && (enemy.mihDashTimer || 0) <= 0 && Math.random() < 0.015) {
+        if (state.executeAction) state.executeAction(enemy, p1, 'jump', false);
       }
-      return;
     }
 
     const dist = isGravSide ? Math.abs(p1.y - enemy.y) : Math.abs(p1.x - enemy.x);
@@ -362,7 +392,7 @@ window.COMBAT = {
     }
 
     const stopDist = es.active ? 145 : 95;
-    if (dist > stopDist && !enemy.cmoonFlying) {
+    if (dist > stopDist && !enemy.cmoonFlying && !enemy.mihPerching) {
       const mihBonus = st === 3 ? Math.floor((enemy.mihTime || 0) / 2) * 32 : 0;
       const moveSpd = (es.active ? 225 : 190) + mihBonus;
       if (isGravSide) {
@@ -451,6 +481,8 @@ window.COMBAT = {
     const reach = (es.active || st === 3) ? 180 : 115;
     if (dist <= reach && crossDist < 95) {
       const isKick = roll > 0.7;
+      if (!isKick && state.canPerformPunch && !state.canPerformPunch(enemy)) return;
+      if (!isKick && state.consumePunchStamina) state.consumePunchStamina(enemy);
       const mihBonus = st === 3 ? Math.floor(Math.min(25, enemy.mihTime || 0) / 2) * 20 : 0;
       const color = st === 3 ? '#fde047' : (st === 2 ? '#4ade80' : '#e2e8f0');
       const sDir = enemy.facing * (-gDir);
@@ -463,6 +495,9 @@ window.COMBAT = {
         const slX = isGravSide ? (enemy.x - gDir * (isKick ? 45 : 85)) : (enemy.x + enemy.facing * 110);
         const slY = isGravSide ? (enemy.y + sDir * 110) : (enemy.y - (isKick ? 45 : 85));
         if (window.EFFECTS) EFFECTS.addSlash(slX, slY, enemy.facing, color, isKick);
+        if (state.hitGiornoCreations) {
+          state.hitGiornoCreations(enemy, { x: slX, y: slY, rx: 85, ry: 85 }, { dmg, originX: enemy.x, knockback: 180, stun: 0.4 });
+        }
         this.hitPlayer(state, dmg, p1.x, isGravSide ? p1.y : (p1.y - 70), color, false);
         if (st === 2 && !isKick && (p1.cmoonInvertTimer || 0) <= 0) {
           p1.cmoonStack = (p1.cmoonStack || 0) + dmg;
@@ -486,6 +521,9 @@ window.COMBAT = {
         const slX = isGravSide ? (enemy.x - gDir * 70) : (enemy.x + enemy.facing * 65);
         const slY = isGravSide ? (enemy.y + sDir * 65) : (enemy.y - 70);
         if (window.EFFECTS) EFFECTS.addSlash(slX, slY, enemy.facing, '#ffffff', isKick);
+        if (state.hitGiornoCreations) {
+          state.hitGiornoCreations(enemy, { x: slX, y: slY, rx: 68, ry: 68 }, { dmg: isKick ? 15 : 9, originX: enemy.x, knockback: 140, stun: 0.35 });
+        }
         this.hitPlayer(state, isKick ? 15 : 9, p1.x, isGravSide ? p1.y : (p1.y - 65), '#ffffff', false);
       }
     }
@@ -497,21 +535,32 @@ window.COMBAT = {
     const exec = window.GAME_CORE && GAME_CORE.executeFighterAction;
     if (!exec) return;
 
-    if (enemy.dioSign || enemy.dioBarrage || enemy.dioRoadRoller || enemy.dioBlood || (enemy.dioKnifeJump || 0) > 0) {
+    if (enemy.dioSign || enemy.dioBarrage || enemy.dioRoadRoller || enemy.dioBlood || (enemy.dioKnifeJump || 0) > 0 || (state.isTimeStoppedBy && state.isTimeStoppedBy(enemy) && state.timeStop && (state.timeStop.introTimer || 0) > 0)) {
       enemy.vx = 0;
       enemy.blocking = false;
       return;
     }
 
     const inTs = Boolean(state.isTimeStoppedBy && state.isTimeStoppedBy(enemy));
-    const dist = Math.abs(p1.x - enemy.x);
-    enemy.facing = p1.x < enemy.x ? -1 : 1;
+    const gDir = state.gravityDir || 0;
+    const isGravSide = gDir !== 0 && !enemy.cmoonFlying;
+    const dist = isGravSide ? Math.abs(p1.y - enemy.y) : Math.abs(p1.x - enemy.x);
+    if (isGravSide) {
+      const dy = p1.y - enemy.y;
+      enemy.facing = dy >= 0 ? (gDir === 1 ? -1 : 1) : (gDir === 1 ? 1 : -1);
+    } else {
+      enemy.facing = p1.x < enemy.x ? -1 : 1;
+    }
 
     const stopDist = es.active ? 150 : 100;
     if (dist > stopDist) {
       const baseSpd = es.active ? 245 : 210;
-      const moveSpd = Math.max(145, baseSpd + (inTs ? 55 : 0) - (enemy.dioTsPenalty || 0));
-      enemy.x += enemy.facing * moveSpd * dt;
+      const moveSpd = Math.max(145, baseSpd - (enemy.dioTsPenalty || 0));
+      if (isGravSide) {
+        enemy.y += Math.sign(p1.y - enemy.y) * moveSpd * dt;
+      } else {
+        enemy.x += enemy.facing * moveSpd * dt;
+      }
       enemy.walkCycle = (enemy.walkCycle || 0) + dt * 10;
       enemy.blocking = false;
     }
@@ -521,7 +570,7 @@ window.COMBAT = {
     enemy.aiTimer = inTs ? 0.38 : (0.58 + Math.random() * 0.35);
     const roll = Math.random();
 
-    // Альтернативная ульта (Кровь Джозефа) при HP < 15%
+    // Альтернативная ульта (Кровь Джозефа) при HP < 15% и 40 ударах
     if (state.canDioBloodDrain && state.canDioBloodDrain(enemy)) {
       exec(enemy, p1, 'ult', false);
       return;
@@ -532,7 +581,7 @@ window.COMBAT = {
       return;
     }
     if (inTs) {
-      if (state.canDioUseStandSkill && state.canDioUseStandSkill(enemy, 'sp1') && roll < 0.45) {
+      if (state.canDioUseStandSkill && state.canDioUseStandSkill(enemy, 'sp1', p1) && roll < 0.45) {
         exec(enemy, p1, 'sp1', false);
         return;
       }
@@ -569,13 +618,218 @@ window.COMBAT = {
     }
   },
 
+  updateBotGiorno(state, dt) {
+    const { p1, enemy } = state;
+    const es = enemy.stand;
+    const exec = state.executeAction;
+    if (!exec) return;
+
+    const gDir = state.gravityDir || 0;
+    const isGravSide = gDir !== 0;
+
+    if (enemy.hasRequiemArrow && !enemy.isGer && (enemy.gerAwakenTimer || 0) <= 0) {
+      exec(enemy, p1, 'item', false);
+      return;
+    }
+
+    const arrowPrompt = state.getRequiemArrowPrompt ? state.getRequiemArrowPrompt(enemy) : null;
+    if (arrowPrompt === 'pickup') {
+      exec(enemy, p1, 'item', false);
+      return;
+    }
+
+    if (enemy.giornoTree && enemy.giornoTree.seated) {
+      enemy.aiTimer = (enemy.aiTimer || 0) - dt;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiTimer = 0.55;
+        const jumpDir = isGravSide
+          ? ((p1.y - enemy.y) * (-gDir) >= 0 ? 1 : -1)
+          : (p1.x >= enemy.x ? 1 : -1);
+        if (state.launchGiornoFromTree) state.launchGiornoFromTree(enemy, jumpDir);
+      }
+      return;
+    }
+
+    const W = window.innerWidth || 1200;
+    const H = window.innerHeight || 800;
+    const layout = isGravSide && state.getGravityLayout ? state.getGravityLayout(W, H) : null;
+    const minX = 62;
+    const maxX = Math.max(minX + 60, W - 62);
+    const minY = layout ? layout.minWallY + 12 : 90;
+    const maxY = layout ? layout.maxWallY - 12 : (state.groundY || H - 90);
+
+    const arr = state.requiemArrow;
+    const chaseArrow = Boolean(arr && arr.active && !arr.destroyed && !arr.pickedUpBy && arr.state === 'landed' && !enemy.isGer && !enemy.hasRequiemArrow);
+    const rawTargetX = chaseArrow ? arr.x : p1.x;
+    const rawTargetY = chaseArrow ? arr.y : p1.y;
+    const targetX = Math.max(minX, Math.min(maxX, rawTargetX));
+    const targetY = isGravSide ? Math.max(minY, Math.min(maxY, rawTargetY)) : rawTargetY;
+
+    const dist = isGravSide ? Math.abs(targetY - enemy.y) : Math.abs(targetX - enemy.x);
+    const p1Dist = isGravSide ? Math.abs(p1.y - enemy.y) : Math.abs(p1.x - enemy.x);
+    const p1CrossDist = isGravSide ? Math.abs(p1.x - enemy.x) : Math.abs(p1.y - enemy.y);
+    const stopDist = chaseArrow ? 36 : (es.active ? 145 : 95);
+
+    if ((enemy._aiEvadeTimer || 0) > 0) {
+      enemy._aiEvadeTimer = Math.max(0, enemy._aiEvadeTimer - dt);
+      if (enemy._aiEvadeTimer === 0) enemy._aiEvadeDir = 0;
+    }
+
+    const inTreeJump = (enemy.giornoTreeJumpTimer || 0) > 0 && !enemy.onGround;
+    const inKnockback = Math.abs(enemy.kbVx || 0) > 35;
+
+    if (!inTreeJump && !inKnockback) {
+      enemy.vx = 0;
+      if (dist > stopDist) {
+        const moveSpd = es.active ? 225 : 190;
+        if (isGravSide && layout) {
+          const startY = enemy.y;
+          const rawDirY = targetY >= enemy.y ? 1 : -1;
+          let moveDirY = (enemy._aiEvadeTimer || 0) > 0 && enemy._aiEvadeDir ? enemy._aiEvadeDir : rawDirY;
+          const hitsEdge = (enemy.y <= minY + 4 && moveDirY < 0) || (enemy.y >= maxY - 4 && moveDirY > 0);
+          if (hitsEdge) {
+            enemy._aiEvadeTimer = 0;
+            enemy._aiEvadeDir = 0;
+            moveDirY = rawDirY;
+          }
+          const stillAtEdge = (enemy.y <= minY + 4 && moveDirY < 0) || (enemy.y >= maxY - 4 && moveDirY > 0);
+          if (!stillAtEdge && moveDirY !== 0) {
+            enemy.y = Math.max(minY, Math.min(maxY, enemy.y + moveDirY * moveSpd * dt));
+            enemy.facing = moveDirY * (-gDir) >= 0 ? 1 : -1;
+            enemy.walkCycle = (enemy.walkCycle || 0) + dt * 10;
+          } else {
+            enemy.facing = ((p1.y - enemy.y) * (-gDir)) >= 0 ? 1 : -1;
+          }
+          const movedY = Math.abs(enemy.y - startY);
+          if (movedY < moveSpd * dt * 0.25) {
+            enemy._aiStuckTimer = (enemy._aiStuckTimer || 0) + dt;
+            if (enemy._aiStuckTimer > 0.4) {
+              enemy._aiStuckTimer = 0;
+              const centerDirY = enemy.y < (minY + maxY) * 0.5 ? 1 : -1;
+              enemy._aiEvadeDir = stillAtEdge ? centerDirY : (-moveDirY || centerDirY);
+              enemy._aiEvadeTimer = 0.35;
+            }
+          } else {
+            enemy._aiStuckTimer = 0;
+          }
+        } else {
+          const startX = enemy.x;
+          const rawDirX = targetX >= enemy.x ? 1 : -1;
+          let moveDirX = (enemy._aiEvadeTimer || 0) > 0 && enemy._aiEvadeDir ? enemy._aiEvadeDir : rawDirX;
+          const hitsEdge = (enemy.x <= minX + 4 && moveDirX < 0) || (enemy.x >= maxX - 4 && moveDirX > 0);
+          if (hitsEdge) {
+            enemy._aiEvadeTimer = 0;
+            enemy._aiEvadeDir = 0;
+            moveDirX = rawDirX;
+          }
+          const stillAtEdge = (enemy.x <= minX + 4 && moveDirX < 0) || (enemy.x >= maxX - 4 && moveDirX > 0);
+          if (!stillAtEdge) {
+            enemy.x = Math.max(minX, Math.min(maxX, enemy.x + moveDirX * moveSpd * dt));
+            enemy.facing = moveDirX;
+            enemy.walkCycle = (enemy.walkCycle || 0) + dt * 10;
+          } else {
+            enemy.facing = p1.x >= enemy.x ? 1 : -1;
+          }
+          const movedX = Math.abs(enemy.x - startX);
+          if (movedX < moveSpd * dt * 0.25) {
+            enemy._aiStuckTimer = (enemy._aiStuckTimer || 0) + dt;
+            if (enemy._aiStuckTimer > 0.4) {
+              enemy._aiStuckTimer = 0;
+              const centerDirX = enemy.x < W * 0.5 ? 1 : -1;
+              enemy._aiEvadeDir = stillAtEdge ? centerDirX : (-moveDirX || centerDirX);
+              enemy._aiEvadeTimer = 0.35;
+            }
+          } else {
+            enemy._aiStuckTimer = 0;
+          }
+        }
+        enemy.blocking = false;
+      } else {
+        enemy._aiStuckTimer = 0;
+        enemy._aiEvadeTimer = 0;
+        enemy._aiEvadeDir = 0;
+        if (!chaseArrow) {
+          if (isGravSide) {
+            const dyP1 = p1.y - enemy.y;
+            if (Math.abs(dyP1) > 6) enemy.facing = dyP1 >= 0 ? (gDir === 1 ? -1 : 1) : (gDir === 1 ? 1 : -1);
+          } else if (Math.abs(p1.x - enemy.x) > 6) {
+            enemy.facing = p1.x >= enemy.x ? 1 : -1;
+          }
+        }
+      }
+    } else if (inKnockback) {
+      enemy._aiStuckTimer = 0;
+    }
+
+    if (window.GAME_FIGHTERS && window.GAME_FIGHTERS.resolveFighterBounds) {
+      window.GAME_FIGHTERS.resolveFighterBounds(enemy, W, H);
+    }
+
+    enemy.aiTimer = (enemy.aiTimer || 0) - dt;
+    if (enemy.aiTimer > 0) return;
+    enemy.aiTimer = 0.62 + Math.random() * 0.42;
+    const roll = Math.random();
+
+    if ((enemy.hits || 0) >= (enemy.ultReq || 15) && state.isGiornoInUltRange && state.isGiornoInUltRange(enemy, p1) && roll < 0.72) {
+      exec(enemy, p1, 'ult', false);
+      return;
+    }
+    if (!es.active && (es.cd || 0) <= 0 && (es.stamina || 0) > 4.0 && !enemy.isGer && (enemy.discStolenTimer || 0) <= 0 && roll < 0.55) {
+      exec(enemy, p1, 'st1', false);
+      return;
+    }
+    if (es.active && (enemy.giornoSnakeCd || 0) <= 0 && state.isGiornoInSnakeRange && state.isGiornoInSnakeRange(enemy, p1) && roll < 0.36) {
+      exec(enemy, p1, 'sp2', false);
+      return;
+    }
+    if (es.active && !enemy.giornoTree && (enemy.giornoTreeCd || 0) <= 0 && p1Dist < 240 && enemy.onGround && !chaseArrow && roll < 0.25) {
+      exec(enemy, p1, 'sp1', false);
+      return;
+    }
+
+    const reach = es.active ? 180 : 115;
+    if (p1Dist <= reach && p1CrossDist <= 95) {
+      if (isGravSide) {
+        const dyP1 = p1.y - enemy.y;
+        if (Math.abs(dyP1) > 4) enemy.facing = dyP1 >= 0 ? (gDir === 1 ? -1 : 1) : (gDir === 1 ? 1 : -1);
+      } else if (Math.abs(p1.x - enemy.x) > 4) {
+        enemy.facing = p1.x >= enemy.x ? 1 : -1;
+      }
+      if (roll < 0.16 && enemy.onGround && (p1.anim !== 'idle' || (p1.stand && p1.stand.anim !== 'idle'))) {
+        enemy.blocking = true;
+      } else {
+        enemy.blocking = false;
+        let atk = roll > 0.68 ? 'kick' : 'punch';
+        if (atk === 'punch' && state.canPerformPunch && !state.canPerformPunch(enemy)) {
+          atk = 'kick';
+        }
+        exec(enemy, p1, atk, false);
+      }
+    }
+  },
+
   updateBot(state, dt) {
     const { p1, enemy, groundY } = state;
     if (!p1 || !enemy || !enemy.stand || p1.hp <= 0 || enemy.hp <= 0) return;
 
+    if ((state.isInGerLoop && state.isInGerLoop()) || (state.isGiornoGerAwakening && state.isGiornoGerAwakening(enemy))) {
+      enemy.vx = 0;
+      enemy.vy = 0;
+      enemy.blocking = false;
+      return;
+    }
+
     // В Остановке Времени замороженный бот не двигается и не действует
     if (state.isTimeFrozenFor && state.isTimeFrozenFor(enemy)) {
       enemy.vx = 0;
+      enemy.blocking = false;
+      return;
+    }
+
+    // Во время пробуждения Made in Heaven противник полностью обездвижен
+    if (state.isEnemyLockedByMihAwaken && state.isEnemyLockedByMihAwaken(enemy)) {
+      enemy.vx = 0;
+      enemy.vy = 0;
       enemy.blocking = false;
       return;
     }
@@ -603,13 +857,23 @@ window.COMBAT = {
       return;
     }
 
-    if ((enemy.suspended || 0) > 0 || (enemy.choke || 0) > 0 || (enemy.wsSleepTimer || 0) > 0 || (enemy.cmoonSlamTimer || 0) > 0 || (enemy.stand.btdPhase || 0) > 0 || (enemy.oraTimer || 0) > 0 || enemy.pickup) {
+    if ((state.isPucciMihAwakening && state.isPucciMihAwakening(enemy)) || (enemy.giornoReflectStun || 0) > 0 || (enemy.giornoUltJuggle || 0) > 0 || enemy.giornoSnakeCast || enemy.giornoUlt || (enemy.suspended || 0) > 0 || (enemy.choke || 0) > 0 || (enemy.wsSleepTimer || 0) > 0 || (enemy.cmoonSlamTimer || 0) > 0 || (enemy.stand.btdPhase || 0) > 0 || (enemy.oraTimer || 0) > 0 || enemy.pickup) {
       if ((enemy.wsSleepTimer || 0) > 0) {
         enemy.wsSleepClicks = (enemy.wsSleepClicks || 0) + 4 * dt;
         if (enemy.wsSleepClicks >= 20) enemy.wsSleepTimer = 0;
       }
       enemy.vx = 0;
       enemy.blocking = false;
+      return;
+    }
+
+    if (enemy.charId !== 'giorno' && state.getRequiemArrowPrompt && state.getRequiemArrowPrompt(enemy) === 'destroy' && Math.random() < 0.08) {
+      if (state.executeAction) state.executeAction(enemy, p1, 'item', false);
+      return;
+    }
+
+    if (enemy.charId === 'giorno') {
+      this.updateBotGiorno(state, dt);
       return;
     }
 
@@ -632,7 +896,7 @@ window.COMBAT = {
     if (es.mine && Math.abs(p1.x - es.mine.x) < 100 && (groundY - p1.y) < 55) {
       const mx = es.mine.x;
       if (window.EFFECTS) EFFECTS.addExplosion(mx, groundY - 20, '#ff70a6', 110);
-      this.hitPlayer(state, 200, p1.x, p1.y - 60, '#ff70a6', true);
+      this.hitPlayer(state, 180, p1.x, p1.y - 60, '#ff70a6', true);
       if (state.applyExplosionKnockback) state.applyExplosionKnockback(p1, mx, 390);
       es.mine = null;
       es.mineCd = 7.0;
@@ -755,7 +1019,8 @@ window.COMBAT = {
           }
         } else if (!botIsKira) {
           if ((enemy.chokeCd || 0) <= 0 && (p1.choke || 0) <= 0 && dist <= 185 && heightDiff <= 95 && roll < 0.34) {
-            enemy.chokeCd = 6.5;
+            enemy.chokeCd = 9.5;
+            if (state.interruptJolyneUlt) state.interruptJolyneUlt(p1, enemy);
             p1.choke = 2.2;
             p1.chokeActions = 0;
             if (window.EFFECTS) EFFECTS.addHitSpark(p1.x, p1.y - 95, '#38bdf8');
@@ -777,6 +1042,8 @@ window.COMBAT = {
         } else {
           enemy.blocking = false;
           const isKick = roll > 0.7;
+          if (!isKick && state.canPerformPunch && !state.canPerformPunch(enemy)) return;
+          if (!isKick && state.consumePunchStamina) state.consumePunchStamina(enemy);
           const color = botIsKira ? '#ff70a6' : '#38bdf8';
           const sDir = enemy.facing * (-gDir);
           if (es.active && es.mode === 1) {
@@ -786,6 +1053,9 @@ window.COMBAT = {
             const slX = isGravSide ? (enemy.x - gDir * (isKick ? 45 : 85)) : (enemy.x + enemy.facing * 110);
             const slY = isGravSide ? (enemy.y + sDir * 110) : (enemy.y - (isKick ? 45 : 85));
             if (window.EFFECTS) EFFECTS.addSlash(slX, slY, enemy.facing, color, isKick);
+            if (state.hitGiornoCreations) {
+              state.hitGiornoCreations(enemy, { x: slX, y: slY, rx: 85, ry: 85 }, { dmg: isKick ? 28 : 22, originX: enemy.x, knockback: 180, stun: 0.4 });
+            }
             this.hitPlayer(state, isKick ? 28 : 22, p1.x, isGravSide ? p1.y : (p1.y - 70), color, false);
           } else {
             if (state.canPerformBaseAttack && !state.canPerformBaseAttack(enemy)) return;
@@ -801,6 +1071,9 @@ window.COMBAT = {
             const slX = isGravSide ? (enemy.x - gDir * 70) : (enemy.x + enemy.facing * 65);
             const slY = isGravSide ? (enemy.y + sDir * 65) : (enemy.y - 70);
             if (window.EFFECTS) EFFECTS.addSlash(slX, slY, enemy.facing, '#ffffff', isKick);
+            if (state.hitGiornoCreations) {
+              state.hitGiornoCreations(enemy, { x: slX, y: slY, rx: 68, ry: 68 }, { dmg: isKick ? 18 : 13, originX: enemy.x, knockback: 140, stun: 0.35 });
+            }
             this.hitPlayer(state, isKick ? 18 : 13, p1.x, isGravSide ? p1.y : (p1.y - 65), '#ffffff', false);
           }
         }

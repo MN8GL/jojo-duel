@@ -733,6 +733,8 @@
     .char-btn.pucci .char-stand { color: #fde047; }
     .char-btn.dio .char-stand { color: #facc15; }
     .char-btn.dio .char-avatar svg { filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.72)); }
+    .char-btn.giorno .char-stand { color: #f472b6; }
+    .char-btn.giorno .char-avatar svg { filter: drop-shadow(0 0 8px rgba(244, 114, 182, 0.72)); }
 
     .char-btn.jolyne:hover, .char-btn.jolyne.selected {
       border-color: var(--jolyne-cyan);
@@ -765,6 +767,14 @@
       transform: translateY(-2px);
     }
     .char-btn.dio.selected .char-stand { color: #fef08a; opacity: 1; }
+
+    .char-btn.giorno:hover, .char-btn.giorno.selected {
+      border-color: #fde047;
+      background: linear-gradient(145deg, rgba(190, 24, 93, 0.46), rgba(161, 98, 7, 0.58));
+      box-shadow: 0 0 26px rgba(250, 204, 21, 0.48), inset 0 0 12px rgba(244, 114, 182, 0.26);
+      transform: translateY(-2px);
+    }
+    .char-btn.giorno.selected .char-stand { color: #fef08a; opacity: 1; }
 
     /* ================= КНОПКА СКИЛЛЫ И ОПИСАНИЕ ================= */
     #skills-btn-wrap { margin-top: 8px; }
@@ -874,6 +884,7 @@
     #enemy-hp-bar { background: linear-gradient(90deg, #ff4d8d, #e63946); }
     .sub-bar { height: 7px; }
     #p1-stamina-bar, #enemy-stamina-bar { background: #38bdf8; }
+    #p1-punch-bar, #enemy-punch-bar { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
     #p1-ult-bar { background: linear-gradient(90deg, #fee440, #fb5607); }
 
     .hud-center {
@@ -937,6 +948,18 @@
       --skill-accent-2: #22c55e;
       --skill-glow: rgba(250, 204, 21, 0.34);
       --skill-surface: linear-gradient(155deg, rgba(84, 58, 10, 0.92), rgba(24, 16, 36, 0.96));
+    }
+    #controls[data-char="giorno"] {
+      --skill-accent: #f472b6;
+      --skill-accent-2: #fde047;
+      --skill-glow: rgba(244, 114, 182, 0.34);
+      --skill-surface: linear-gradient(155deg, rgba(96, 16, 58, 0.92), rgba(28, 12, 34, 0.96));
+    }
+    #controls[data-char="giorno"][data-ger="1"] {
+      --skill-accent: #fde047;
+      --skill-accent-2: #ef4444;
+      --skill-glow: rgba(253, 224, 71, 0.45);
+      --skill-surface: linear-gradient(155deg, rgba(113, 63, 18, 0.94), rgba(38, 10, 32, 0.96));
     }
 
     .controls-dock {
@@ -1063,7 +1086,38 @@
       box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, opacity 0.16s ease;
     }
-    .btn-key, .btn-icon, .btn-label { pointer-events: none; }
+    .btn-key, .btn-icon, .btn-label, .btn-cd-overlay { pointer-events: none; }
+    .btn-icon { position: relative; z-index: 1; }
+    .btn-label { position: relative; z-index: 3; }
+    .btn-key { z-index: 3; }
+    .btn-cd-overlay {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      z-index: 2;
+      display: none;
+      background: conic-gradient(
+        from 0deg,
+        transparent 0deg var(--cd-deg, 0deg),
+        rgba(37, 99, 235, 0.86) var(--cd-deg, 0deg) 360deg
+      );
+      box-shadow: inset 0 0 10px rgba(30, 64, 175, 0.55);
+    }
+    .btn.on-cd {
+      opacity: 0.92;
+      filter: none;
+      border-color: rgba(59, 130, 246, 0.78);
+    }
+    .btn.on-cd .btn-cd-overlay {
+      display: block;
+    }
+    .btn.on-cd .btn-icon {
+      filter: brightness(0.45) saturate(0.5);
+      opacity: 0.65;
+    }
+    .btn.on-cd .btn-label {
+      color: #bfdbfe;
+    }
     .btn-key {
       position: absolute;
       top: 4px;
@@ -1167,23 +1221,28 @@
       background: rgba(56, 189, 248, 0.45);
       border-color: var(--jolyne-cyan);
     }
-    .btn:disabled {
+    .btn:disabled:not(.on-cd) {
       opacity: 0.35;
       filter: saturate(0.35);
       box-shadow: none;
       transform: none;
       cursor: not-allowed;
     }
-    .btn.stand-on {
+    .btn:disabled.on-cd {
+      box-shadow: none;
+      transform: none;
+      cursor: not-allowed;
+    }
+    .btn.stand-on:not(:disabled) {
       border-color: var(--jolyne-cyan);
       box-shadow: 0 0 14px rgba(0, 245, 212, 0.65), inset 0 0 12px rgba(0, 245, 212, 0.22);
     }
-    .btn.detonate {
+    .btn.detonate:not(:disabled) {
       border-color: var(--jojo-gold);
       background: linear-gradient(135deg, rgba(230, 57, 70, 0.9), rgba(157, 2, 8, 0.94));
       box-shadow: 0 0 14px rgba(230, 57, 70, 0.6);
     }
-    .btn.ult-ready {
+    .btn.ult-ready:not(:disabled) {
       border-color: var(--jojo-gold);
       background: linear-gradient(135deg, #f77f00, #d62828);
       box-shadow: 0 0 18px rgba(254, 228, 64, 0.55), 0 0 10px rgba(247, 127, 0, 0.7);
@@ -1260,6 +1319,8 @@
         <div class="hud-name"><span id="p1-name">JOLYNE</span><span id="p1-hp-text">1200 / 1200</span></div>
         <div class="bar-bg"><div id="p1-hp-bar" class="bar-fill" style="width:100%"></div></div>
         <div class="bar-bg sub-bar"><div id="p1-stamina-bar" class="bar-fill" style="width:100%"></div></div>
+        <div class="hud-name" style="font-size:10.5px;color:#fbbf24;"><span>УДАРЫ РУКОЙ</span><span id="p1-punch-text">15 / 15</span></div>
+        <div class="bar-bg sub-bar"><div id="p1-punch-bar" class="bar-fill" style="width:100%"></div></div>
         <div class="hud-name" style="font-size:10.5px;color:#fee440;"><span>УЛЬТА</span><span id="p1-ult-text">0 / 10</span></div>
         <div class="bar-bg sub-bar"><div id="p1-ult-bar" class="bar-fill" style="width:0%"></div></div>
       </div>
@@ -1278,6 +1339,8 @@
         <div class="hud-name"><span id="enemy-hp-text">1300 / 1300</span><span id="enemy-name">KIRA</span></div>
         <div class="bar-bg"><div id="enemy-hp-bar" class="bar-fill" style="width:100%;margin-left:auto;"></div></div>
         <div class="bar-bg sub-bar"><div id="enemy-stamina-bar" class="bar-fill" style="width:100%;margin-left:auto;"></div></div>
+        <div class="hud-name" style="font-size:10.5px;color:#fbbf24;"><span id="enemy-punch-text">15 / 15</span><span>УДАРЫ РУКОЙ</span></div>
+        <div class="bar-bg sub-bar"><div id="enemy-punch-bar" class="bar-fill" style="width:100%;margin-left:auto;"></div></div>
       </div>
     </div>
 
@@ -1511,6 +1574,46 @@
                 <span class="char-stand">The World • Время</span>
               </div>
             </button>
+
+            <!-- Джорно Джованна -->
+            <button id="btn-pick-giorno" class="char-btn giorno">
+              <div class="char-avatar">
+                <svg viewBox="0 0 64 64">
+                  <defs>
+                    <clipPath id="clip-giorno"><circle cx="32" cy="32" r="27"/></clipPath>
+                    <radialGradient id="bg-giorno" cx="50%" cy="42%" r="60%">
+                      <stop offset="0%" stop-color="#831843"/>
+                      <stop offset="100%" stop-color="#190612"/>
+                    </radialGradient>
+                  </defs>
+                  <circle cx="32" cy="32" r="28" fill="url(#bg-giorno)" stroke="#fde047" stroke-width="2.2"/>
+                  <g clip-path="url(#clip-giorno)">
+                    <!-- Розовый пиджак с сердечковидным вырезом и золотыми брошками -->
+                    <path d="M12 64 L18 46 L46 46 L52 64 Z" fill="#ec4899" stroke="#140e1f" stroke-width="1.6"/>
+                    <path d="M27 46 Q32 41 37 46 Q36 56 32 59 Q28 56 27 46 Z" fill="#f6d2b6" stroke="#fde047" stroke-width="1.3"/>
+                    <circle cx="23" cy="54" r="2.4" fill="#2563eb" stroke="#fde047" stroke-width="0.9"/>
+                    <circle cx="41" cy="54" r="2.4" fill="#2563eb" stroke="#fde047" stroke-width="0.9"/>
+                    <!-- Шея и лицо Джорно -->
+                    <rect x="28" y="38" width="8" height="9" fill="#dfb18d" stroke="#140e1f" stroke-width="1.2"/>
+                    <path d="M20.5 24 Q32 16 43.5 24 L42 36.5 Q32 45 22 36.5 Z" fill="#f6d2b6" stroke="#140e1f" stroke-width="1.6"/>
+                    <!-- Золотые волосы и 3 легендарных ролла -->
+                    <path d="M18 28 Q17 15 32 14 Q47 15 46 28 L42 22 L22 22 Z" fill="#facc15" stroke="#140e1f" stroke-width="1.5"/>
+                    <circle cx="25" cy="17.5" r="4.3" fill="#facc15" stroke="#140e1f" stroke-width="1.3"/><circle cx="25" cy="17.5" r="1.7" fill="#713f12"/>
+                    <circle cx="32" cy="16.5" r="4.5" fill="#facc15" stroke="#140e1f" stroke-width="1.3"/><circle cx="32" cy="16.5" r="1.8" fill="#713f12"/>
+                    <circle cx="39" cy="17.5" r="4.3" fill="#facc15" stroke="#140e1f" stroke-width="1.3"/><circle cx="39" cy="17.5" r="1.7" fill="#713f12"/>
+                    <!-- Глаза -->
+                    <rect x="24" y="28.5" width="5.2" height="3.1" fill="#fff"/><rect x="25.8" y="28.5" width="2.4" height="3.1" fill="#0ea5e9"/>
+                    <rect x="34.8" y="28.5" width="5.2" height="3.1" fill="#fff"/><rect x="36.2" y="28.5" width="2.4" height="3.1" fill="#0ea5e9"/>
+                    <path d="M23.5 26.8 L29.5 27.8 M40.5 26.8 L34.5 27.8" stroke="#854d0e" stroke-width="1.5"/>
+                    <path d="M28 37 Q32 38.2 36 36.8" fill="none" stroke="#7c2d12" stroke-width="1.4" stroke-linecap="round"/>
+                  </g>
+                </svg>
+              </div>
+              <div class="char-info">
+                <span class="char-name">ДЖОРНО ДЖОВАННА</span>
+                <span class="char-stand">Gold Experience • GER</span>
+              </div>
+            </button>
           </div>
 
           <div id="skills-btn-wrap" class="hidden">
@@ -1555,6 +1658,7 @@
   <script src="fighters-kira.js?v=10"></script>
   <script src="fighters-pucci.js?v=10"></script>
   <script src="fighters-dio.js?v=9"></script>
+  <script src="fighters-giorno.js?v=1"></script>
   <script src="combat.js?v=10"></script>
   <script src="effects.js?v=9"></script>
   <script src="sound.js?v=11"></script>
