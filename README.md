@@ -41,6 +41,6 @@ JoJo: Stone & Bomb Duel is a fan-made project created for entertainment and expe
 
 Want to try the game?
 
-Click here to play JoJo: Stone & Bomb Duel
+Click [here](https://mn8gl.github.io/jojo-duel/) to play JoJo: Stone & Bomb Duel
 
 No installation required — just open the link and enter the arena!
