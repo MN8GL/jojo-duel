@@ -34,17 +34,26 @@
     getCornerCoords
   };
 
-  let W = window.innerWidth;
-  let H = window.innerHeight;
+  let W = (window.G && G.viewW) || window.innerWidth;
+  let H = (window.G && G.viewH) || window.innerHeight;
+  let groundRatio = 0.82;
 
   function resize() {
     const prevW = W || window.innerWidth;
-    W = window.innerWidth;
-    H = window.innerHeight;
-    canvas.width = W;
-    canvas.height = H;
+    const vp = (window.G && G.computeLogicalViewport)
+      ? G.computeLogicalViewport()
+      : { cssW: window.innerWidth, cssH: window.innerHeight, viewW: window.innerWidth, viewH: window.innerHeight, isCompact: false, groundRatio: 0.82 };
+    W = vp.viewW;
+    H = vp.viewH;
+    groundRatio = vp.groundRatio;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(vp.cssW * dpr));
+    canvas.height = Math.max(1, Math.round(vp.cssH * dpr));
     if (window.G) {
-      G.groundY = Math.round(H * 0.82);
+      G.viewW = W;
+      G.viewH = H;
+      G.isMobileLayout = vp.isCompact;
+      G.groundY = Math.round(H * groundRatio);
       if (G.p1) {
         G.p1.x = Math.max(52, Math.min(W - 52, (G.p1.x / prevW) * W));
         if (G.p1.onGround) G.p1.y = G.groundY;
@@ -64,7 +73,7 @@
     G.gameMode = 'online';
     G.mode = 'play';
     G.charId = myChar;
-    G.groundY = Math.round(H * 0.82);
+    G.groundY = Math.round(H * groundRatio);
     G.items = [];
     G.projectiles = [];
     G.history = [];
@@ -317,7 +326,7 @@
 
     G.charId = selectedChar || G.charId;
     G.mode = 'play';
-    G.groundY = Math.round(H * 0.82);
+    G.groundY = Math.round(H * groundRatio);
     G.items = [];
     G.projectiles = [];
     G.history = [];
@@ -1594,10 +1603,19 @@
     lastTime = now;
 
     if (G.mode === 'play') {
+      const rotateOverlay = document.getElementById('rotate-overlay');
+      const isRotateBlocked = rotateOverlay && window.getComputedStyle(rotateOverlay).display !== 'none';
+      if (isRotateBlocked) {
+        if (window.SOUND && SOUND.updateWalkLoop) SOUND.updateWalkLoop(false);
+        return;
+      }
       try {
         updateFighters(dt);
         updateEffectsWithCap(dt);
         updateHUD();
+        if (ctx.setTransform) {
+          ctx.setTransform(canvas.width / Math.max(1, W), 0, 0, canvas.height / Math.max(1, H), 0, 0);
+        }
         if (typeof RENDER !== 'undefined' && RENDER.drawScene) RENDER.drawScene(ctx, W, H, G);
 
         if ((G.vsIntroTimer || 0) <= 0) {
@@ -1746,6 +1764,7 @@
 
   setBattleUiVisible(false);
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 80));
   resize();
   requestAnimationFrame(loop);
 })();

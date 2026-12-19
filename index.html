@@ -79,13 +79,14 @@
     /* ================= ЛОББИ И АТМОСФЕРА JOJO ================= */
     #select-screen {
       position: fixed; inset: 0; z-index: 20;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
       background:
         radial-gradient(circle at 18% 50%, rgba(155, 93, 229, 0.25) 0%, transparent 45%),
         radial-gradient(circle at 82% 50%, rgba(254, 228, 64, 0.2) 0%, transparent 45%),
         radial-gradient(circle at center, rgba(22, 14, 48, 0.65) 0%, rgba(8, 5, 18, 0.94) 100%);
-      padding: 16px;
+      padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       touch-action: pan-y;
     }
 
@@ -578,6 +579,7 @@
       border: 2px solid rgba(254, 228, 64, 0.45);
       border-radius: 22px;
       padding: 24px 22px 20px;
+      margin: auto;
       box-shadow:
         0 20px 55px rgba(0, 0, 0, 0.8),
         0 0 35px rgba(155, 93, 229, 0.35),
@@ -845,11 +847,15 @@
       position: fixed; inset: 0; z-index: 40;
       background: rgba(6, 4, 15, 0.85);
       backdrop-filter: blur(6px);
-      display: flex; align-items: center; justify-content: center;
-      padding: 16px;
+      display: flex; align-items: flex-start; justify-content: center;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
     }
     .settings-card {
       width: 100%; max-width: 460px;
+      margin: auto;
       background: linear-gradient(160deg, #1b133a, #100b24);
       border: 2px solid var(--jojo-gold);
       border-radius: 20px;
@@ -1250,49 +1256,108 @@
     }
     @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 
+    #mobile-move-pad {
+      display: none;
+      pointer-events: auto;
+      touch-action: none;
+    }
+
     /* Адаптация только для смартфонов / сенсорных экранов и узких окон */
     @media (pointer: coarse), (max-width: 960px) {
-      .lobby-container { padding: 14px 16px; border-radius: 16px; max-width: 94vw; }
+      .lobby-container { padding: 14px 14px; border-radius: 16px; max-width: 94vw; }
+      .game-title { font-size: clamp(20px, 4vw, 30px); }
       .subtitle { margin-bottom: 10px; font-size: 9.5px; }
-      .char-btn { min-width: 138px; padding: 9px 10px; gap: 5px; }
-      .char-avatar { width: 42px; height: 42px; }
-      .char-avatar svg { width: 42px; height: 42px; }
-      .char-name { font-size: 12.5px; }
-      .m-btn { padding: 11px 14px; font-size: 13px; }
-      .m-btn.start-btn { padding: 11px 16px; font-size: 14px; }
+      .char-btn { min-width: 130px; padding: 8px 10px; gap: 6px; }
+      .char-avatar { width: 38px; height: 38px; }
+      .char-avatar svg { width: 38px; height: 38px; }
+      .char-name { font-size: 12px; }
+      .m-btn { padding: 10px 12px; font-size: 12.5px; min-width: 135px; }
+      .m-btn.start-btn { padding: 10px 16px; font-size: 13.5px; }
+      #btn-open-settings { padding: 6px 10px; font-size: 11px; border-radius: 10px; }
 
-      .hud-name { font-size: 11px; }
-      .bar-bg { height: 11px; }
-      .sub-bar { height: 6px; }
-      .hud-btn { padding: 5px 8px; font-size: 10px; }
+      .hud-side { width: 34%; }
+      .hud-name { font-size: 10.5px; margin-bottom: 2px; }
+      .bar-bg { height: 10px; margin-bottom: 3px; }
+      .sub-bar { height: 5px; }
+      .hud-btn { padding: 5px 7px; font-size: 10px; border-radius: 8px; }
+      #status-banner { font-size: 10px; }
+
+      #controls {
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 8px;
+        bottom: max(6px, env(safe-area-inset-bottom));
+        left: max(8px, env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+      }
+      #mobile-move-pad {
+        display: flex;
+        flex-direction: column;
+        padding: 6px;
+        border-radius: 16px;
+        background: linear-gradient(180deg, rgba(16, 11, 34, 0.82), rgba(8, 5, 18, 0.92));
+        border: 1.5px solid rgba(56, 189, 248, 0.35);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.6);
+      }
+      .move-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 8px;
+      }
+      .btn.move-btn {
+        min-width: 58px;
+        height: 58px;
+        border-radius: 14px;
+        border-color: rgba(56, 189, 248, 0.5);
+        background: linear-gradient(180deg, rgba(24, 42, 78, 0.94), rgba(12, 18, 40, 0.96));
+      }
+      .btn.jump-btn {
+        min-width: 56px;
+        height: 62px;
+        border-radius: 15px;
+        border-color: rgba(254, 228, 64, 0.55);
+        background: linear-gradient(180deg, rgba(58, 38, 86, 0.94), rgba(20, 14, 44, 0.96));
+      }
 
       .controls-dock {
-        gap: 8px;
-        padding: 6px 9px;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 5px;
+        padding: 5px 7px;
         border-radius: 15px;
+        backdrop-filter: none;
       }
-      .pad-actions, .pad-skills { padding: 4px 7px 5px; }
-      .pad-row { gap: 5px; }
+      .controls-divider { display: none; }
+      .pad-actions, .pad-skills { padding: 3px 5px; border-radius: 10px; }
+      .pad-row { gap: 5px; flex-wrap: nowrap; }
       .btn {
-        min-width: 64px;
-        height: 48px;
-        padding: 5px 6px 4px;
+        min-width: 52px;
+        height: 46px;
+        padding: 4px 5px;
         border-radius: 10px;
       }
-      .btn.primary-act { min-width: 66px; }
-      .btn.utility-act { min-width: 62px; }
+      .btn.primary-act, .btn.utility-act { min-width: 54px; height: 44px; }
       .btn.skill-btn {
-        min-width: 68px;
-        height: 50px;
+        min-width: 52px;
+        height: 48px;
       }
-      .btn.skill-btn.punch-skill { min-width: 66px; }
+      .btn.skill-btn.punch-skill { min-width: 54px; }
       .btn.skill-btn.stand-skill,
-      .btn.skill-btn.ult-skill { min-width: 72px; }
-      .btn-icon { font-size: 15px; }
-      .btn-label { font-size: 9px; }
-      .btn-key { font-size: 7.5px; padding: 1px 4px; }
+      .btn.skill-btn.ult-skill { min-width: 56px; }
+      .btn-icon { font-size: 16px; margin-top: 0; }
+      .btn-label { font-size: 8.5px; }
+      .btn-key { display: none; }
     }
-    @media (max-width: 720px) {
+    @media (max-height: 480px) and (pointer: coarse), (max-height: 460px) {
+      .pad-header { display: none; }
+      .hud-sub-label { display: none; }
+      .hud-btn { padding: 4px 6px; font-size: 9.5px; }
+      .btn.move-btn { min-width: 52px; height: 52px; }
+      .btn.jump-btn { min-width: 50px; height: 54px; }
+      .btn.skill-btn { min-width: 48px; height: 44px; }
+      .btn.primary-act, .btn.utility-act { min-width: 48px; height: 40px; }
+    }
+    @media (max-width: 600px) and (pointer: fine) {
       .controls-dock {
         flex-wrap: wrap;
         justify-content: center;
@@ -1319,9 +1384,9 @@
         <div class="hud-name"><span id="p1-name">JOLYNE</span><span id="p1-hp-text">1200 / 1200</span></div>
         <div class="bar-bg"><div id="p1-hp-bar" class="bar-fill" style="width:100%"></div></div>
         <div class="bar-bg sub-bar"><div id="p1-stamina-bar" class="bar-fill" style="width:100%"></div></div>
-        <div class="hud-name" style="font-size:10.5px;color:#fbbf24;"><span>УДАРЫ РУКОЙ</span><span id="p1-punch-text">15 / 15</span></div>
+        <div class="hud-name hud-sub-label" style="font-size:10.5px;color:#fbbf24;"><span>УДАРЫ РУКОЙ</span><span id="p1-punch-text">15 / 15</span></div>
         <div class="bar-bg sub-bar"><div id="p1-punch-bar" class="bar-fill" style="width:100%"></div></div>
-        <div class="hud-name" style="font-size:10.5px;color:#fee440;"><span>УЛЬТА</span><span id="p1-ult-text">0 / 10</span></div>
+        <div class="hud-name hud-sub-label" style="font-size:10.5px;color:#fee440;"><span>УЛЬТА</span><span id="p1-ult-text">0 / 10</span></div>
         <div class="bar-bg sub-bar"><div id="p1-ult-bar" class="bar-fill" style="width:0%"></div></div>
       </div>
 
@@ -1339,13 +1404,20 @@
         <div class="hud-name"><span id="enemy-hp-text">1300 / 1300</span><span id="enemy-name">KIRA</span></div>
         <div class="bar-bg"><div id="enemy-hp-bar" class="bar-fill" style="width:100%;margin-left:auto;"></div></div>
         <div class="bar-bg sub-bar"><div id="enemy-stamina-bar" class="bar-fill" style="width:100%;margin-left:auto;"></div></div>
-        <div class="hud-name" style="font-size:10.5px;color:#fbbf24;"><span id="enemy-punch-text">15 / 15</span><span>УДАРЫ РУКОЙ</span></div>
+        <div class="hud-name hud-sub-label" style="font-size:10.5px;color:#fbbf24;"><span id="enemy-punch-text">15 / 15</span><span>УДАРЫ РУКОЙ</span></div>
         <div class="bar-bg sub-bar"><div id="enemy-punch-bar" class="bar-fill" style="width:100%;margin-left:auto;"></div></div>
       </div>
     </div>
 
     <!-- Экранные кнопки управления -->
     <div id="controls" class="hidden" data-char="jolyne">
+      <div id="mobile-move-pad" class="pad pad-move">
+        <div class="pad-row move-row">
+          <button class="btn move-btn" data-k="ArrowLeft" aria-label="Влево"><span class="btn-icon">⬅</span><span class="btn-label">ВЛЕВО</span></button>
+          <button class="btn move-btn" data-k="ArrowRight" aria-label="Вправо"><span class="btn-icon">➡</span><span class="btn-label">ВПРАВО</span></button>
+          <button class="btn jump-btn" data-act="jump" aria-label="Прыжок"><span class="btn-icon">⬆</span><span class="btn-label">ПРЫЖОК</span></button>
+        </div>
+      </div>
       <div class="controls-dock">
         <div id="left-pad" class="pad pad-actions"></div>
         <div class="controls-divider" aria-hidden="true"><span>★</span></div>
@@ -1646,6 +1718,7 @@
           <div><span class="skill-key">X</span> Танк Sheer Heart Attack / Подлёт WS</div>
           <div><span class="skill-key">U / I</span> Спецприёмы стенда</div>
           <div><span class="skill-key">O / R</span> Ульта</div>
+          <div style="margin-top:6px;color:#56ccf2;font-weight:800;">На телефоне: слева — движение и прыжок, справа — удары и способности (поддерживается мультитач).</div>
         </div>
         <button id="btn-close-settings" class="m-btn back-btn" style="width:100%;margin-top:14px;">✖ ЗАКРЫТЬ</button>
       </div>

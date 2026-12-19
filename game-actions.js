@@ -2,8 +2,21 @@
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
 
-  let W = window.innerWidth;
-  let H = window.innerHeight;
+  function computeLogicalViewport() {
+    const cssW = Math.max(1, window.innerWidth || 1280);
+    const cssH = Math.max(1, window.innerHeight || 720);
+    const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const isCompact = isCoarse || cssW < 1050 || cssH < 580;
+    const scale = isCompact ? Math.min(1.9, Math.max(1, 620 / cssH, 940 / cssW)) : 1;
+    const viewW = Math.round(cssW * scale);
+    const viewH = Math.round(cssH * scale);
+    const groundRatio = isCompact ? 0.78 : 0.82;
+    return { cssW, cssH, viewW, viewH, scale, isCompact, groundRatio };
+  }
+
+  const _initVp = computeLogicalViewport();
+  let W = _initVp.viewW;
+  let H = _initVp.viewH;
 
   const keys = {};
   const remoteKeys = {};
@@ -21,7 +34,7 @@
     const isGiorno = charId === 'giorno';
     const maxHp = isDio ? 2200 : (isGiorno ? 2100 : (isPucci ? 1700 : (isJolyne ? 2200 : 2300)));
     const maxPunchStamina = getMaxPunchStamina(charId);
-    const groundY = Math.round(H * 0.82);
+    const groundY = (window.G && G.groundY) ? G.groundY : Math.round(H * 0.82);
     return {
       charId,
       isPlayer,
@@ -186,7 +199,11 @@
     mode: 'select',
     gameMode: 'bot',
     charId: 'jolyne',
-    groundY: Math.round(H * 0.82),
+    viewW: W,
+    viewH: H,
+    isMobileLayout: _initVp.isCompact,
+    computeLogicalViewport,
+    groundY: Math.round(H * _initVp.groundRatio),
     items: [],
     projectiles: [],
     history: [],
@@ -474,8 +491,8 @@
   };
 
   function getGravityLayout(curW, curH) {
-    const w = curW || window.innerWidth || W;
-    const h = curH || window.innerHeight || H;
+    const w = curW || (window.G && G.viewW) || window.innerWidth || W;
+    const h = curH || (window.G && G.viewH) || window.innerHeight || H;
     const groundY = G.groundY || Math.round(h * 0.82);
     const scale = 0.84;
     const ceilScreenY = 86;
@@ -558,12 +575,12 @@
 
   function hasClearStringPath(actor, item, curW) {
     if (!actor || !item) return false;
-    const width = curW || window.innerWidth || W;
+    const width = curW || (window.G && G.viewW) || window.innerWidth || W;
     if (item.x < 20 || item.x > width - 20) return false;
 
     const gDir = G.gravityDir || 0;
     if (gDir !== 0) {
-      const layout = getGravityLayout(width, window.innerHeight || H);
+      const layout = getGravityLayout(width, (window.G && G.viewH) || window.innerHeight || H);
       if (item.x < layout.leftWallX - 8 || item.x > layout.rightWallX + 8) return false;
     }
 
@@ -602,7 +619,7 @@
     if (!fighter || !fighter.pickup) return;
     const pk = fighter.pickup;
     const it = pk.item;
-    const curW = window.innerWidth || W;
+    const curW = (window.G && G.viewW) || window.innerWidth || W;
     if (it) {
       it.beingPickedUp = false;
       it.taken = false;
@@ -1293,9 +1310,9 @@
     while (G.giornoButterflies.length >= 3) {
       G.giornoButterflies.shift();
     }
-    const curW = window.innerWidth || W;
+    const curW = (window.G && G.viewW) || window.innerWidth || W;
     const gDir = G.gravityDir || 0;
-    const layout = gDir !== 0 ? getGravityLayout(curW, window.innerHeight || H) : null;
+    const layout = gDir !== 0 ? getGravityLayout(curW, (window.G && G.viewH) || window.innerHeight || H) : null;
     let bX, bY, tx, ty;
     if (gDir !== 0 && layout) {
       const wallX = gDir === -1 ? layout.leftWallX : layout.rightWallX;
@@ -1672,7 +1689,7 @@
   }
 
   function getCornerCoords(idx) {
-    const curW = window.innerWidth || W;
+    const curW = (window.G && G.viewW) || window.innerWidth || W;
     const padX = 58;
     const topY = 165;
     if (idx === 0) return { x: padX, y: G.groundY };
@@ -1683,7 +1700,7 @@
 
   function triggerMihCornerDash(actor, target, dirType = 'diag') {
     if ((actor.mihTime || 0) < 14 || (actor.mihDashCd || 0) > 0) return;
-    const curW = window.innerWidth || W;
+    const curW = (window.G && G.viewW) || window.innerWidth || W;
     const isRight = actor.x >= curW * 0.5;
     const isHigh = actor.y < G.groundY - 90;
     const cur = isHigh ? (isRight ? 2 : 3) : (isRight ? 1 : 0);
@@ -1738,7 +1755,7 @@
     const isDio = actor.charId === 'dio';
     const isGiorno = actor.charId === 'giorno';
     const dioInTs = isDio && isTimeStoppedBy(actor);
-    const curW = window.innerWidth || W;
+    const curW = (window.G && G.viewW) || window.innerWidth || W;
     const gDir = G.gravityDir || 0;
     const isGravSide = gDir !== 0 && !actor.cmoonFlying && !(isPucci && (actor.pucciStage || 1) === 3);
 
@@ -2045,7 +2062,7 @@
             }
           }
           const ownerTag = isLocalP1 ? 'p1' : 'enemy';
-          const curH = window.innerHeight || H;
+          const curH = (window.G && G.viewH) || window.innerHeight || H;
           const layout = isGravSide ? getGravityLayout(curW, curH) : null;
           const cx = isGravSide ? (target.x - gDir * 68) : target.x;
           const cy = isGravSide ? target.y : (target.y - 68);
@@ -2085,7 +2102,7 @@
           // Обычный режим: Знак (подготовка -> побег за край -> 1.15с ожидания -> сальто-прыжок на 220 урона, КД 16с)
           if ((actor.dioSignCd || 0) > 0 || actor.dioSign) return;
           actor.dioSignCd = 16.0;
-          const curH = window.innerHeight || H;
+          const curH = (window.G && G.viewH) || window.innerHeight || H;
           const layout = isGravSide ? getGravityLayout(curW, curH) : null;
           const edge = isGravSide
             ? ((actor.y > layout.midY ? -1 : 1) * (gDir === 1 ? -1 : 1))
@@ -2131,7 +2148,7 @@
           s.animTimer = 0.36;
           G.gravityDir = Math.random() < 0.5 ? -1 : 1;
           G.gravityTimer = 4.6;
-          spawnGravityObjects(curW, window.innerHeight || H);
+          spawnGravityObjects(curW, (window.G && G.viewH) || window.innerHeight || H);
         } else if (st === 3) {
           triggerMihCornerDash(actor, target, 'horiz');
         }
@@ -2141,7 +2158,7 @@
 
       if (isGiorno) {
         if (!s.active || actor.giornoTree || (actor.giornoTreeCd || 0) > 0) return;
-        const curH = window.innerHeight || H;
+        const curH = (window.G && G.viewH) || window.innerHeight || H;
         const layout = isGravSide ? getGravityLayout(curW, curH) : null;
         const wallX = isGravSide ? (gDir === -1 ? layout.leftWallX : layout.rightWallX) : 0;
         const treeH = 125;
@@ -2403,7 +2420,7 @@
     if (actName === 'ult') {
       if (isDio) {
         if ((actor.hits || 0) < (actor.ultReq || 40)) return;
-        const curH = window.innerHeight || H;
+        const curH = (window.G && G.viewH) || window.innerHeight || H;
         const layout = isGravSide ? getGravityLayout(curW, curH) : null;
         // Альтернативная ульта: Поглощение крови Джозефа (требует 40 ударов и HP < 15%, +45% HP постепенно, заменяет обычную ульту)
         if (canDioBloodDrain(actor)) {

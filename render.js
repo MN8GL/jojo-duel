@@ -658,17 +658,53 @@ window.RENDER = {
       `<div class="pad-row">${skillsBtns.join('')}</div>`;
     this.updateCooldownVisuals(G);
 
-    document.querySelectorAll('#controls .btn').forEach(btn => {
-      const k = btn.dataset.k, act = btn.dataset.act;
-      const down = e => {
-        if (btn.disabled) return;
-        e.preventDefault(); btn.classList.add('pressed');
-        if (k) keys[k] = true;
-        if (act && acts[act] && (G.vsIntroTimer || 0) <= 0) acts[act]();
+    if (!this._controlsBound) {
+      this._controlsBound = true;
+      const activePointers = new Map();
+      const ctrlEl = document.getElementById('controls');
+      const releasePointer = (pointerId) => {
+        const entry = activePointers.get(pointerId);
+        if (!entry) return;
+        activePointers.delete(pointerId);
+        if (entry.btn) entry.btn.classList.remove('pressed');
+        if (entry.k) {
+          let stillHeld = false;
+          for (const v of activePointers.values()) {
+            if (v.k === entry.k) { stillHeld = true; break; }
+          }
+          if (!stillHeld) keys[entry.k] = false;
+        }
       };
-      const up = e => { e.preventDefault(); btn.classList.remove('pressed'); if (k) keys[k] = false; };
-      btn.addEventListener('pointerdown', down); btn.addEventListener('pointerup', up); btn.addEventListener('pointerleave', up);
-    });
+      const releaseAllPointers = () => {
+        for (const pid of Array.from(activePointers.keys())) {
+          releasePointer(pid);
+        }
+      };
+
+      if (ctrlEl) {
+        ctrlEl.addEventListener('contextmenu', (e) => e.preventDefault());
+        ctrlEl.addEventListener('pointerdown', (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('.btn') : null;
+          if (!btn || btn.disabled) return;
+          e.preventDefault();
+          const k = btn.dataset.k;
+          const act = btn.dataset.act;
+          btn.classList.add('pressed');
+          if (k) keys[k] = true;
+          activePointers.set(e.pointerId, { k, btn });
+          if (act && acts[act] && (G.vsIntroTimer || 0) <= 0) {
+            acts[act]();
+          }
+        });
+      }
+
+      window.addEventListener('pointerup', (e) => releasePointer(e.pointerId));
+      window.addEventListener('pointercancel', (e) => releasePointer(e.pointerId));
+      window.addEventListener('blur', releaseAllPointers);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) releaseAllPointers();
+      });
+    }
   },
 
   drawWorldSHAs(ctx, G, W, H, groundY, curScale) {
@@ -1592,12 +1628,14 @@ window.RENDER = {
       // 2. Единый аппаратно-ускоренный GPU-проход серого экрана (0 CPU ctx.filter, стабильные 60 FPS!)
       ctx.save();
       if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const cw = ctx.canvas ? ctx.canvas.width : W;
+      const ch = ctx.canvas ? ctx.canvas.height : H;
       ctx.globalCompositeOperation = 'saturation';
       ctx.fillStyle = '#808080';
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, 0, cw, ch);
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, 0, cw, ch);
       ctx.restore();
 
       // 3. Рисуем активного владельца ОВ (Дио + The World + Road Roller) поверх серого мира в полном цвете!
